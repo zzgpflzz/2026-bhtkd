@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Pencil, ArrowLeft, User, Calendar, Award, Phone, MessageSquare, DollarSign, Menu, X, Trophy, ClipboardList, Timer } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent } from "react";
+import { GripVertical, Pencil, ArrowLeft, User, Calendar, Award, Phone, MessageSquare, DollarSign, Menu, X, Trophy, ClipboardList, Timer } from "lucide-react";
 
 const MENU_ITEMS = [
   { id: "students", icon: User, label: "학생 관리" },
@@ -28,6 +29,15 @@ function normalizeOrder(value: unknown): AdminTab[] {
   ))];
 }
 
+function reorderTabs(order: AdminTab[], id: AdminTab, target: number): AdminTab[] {
+  const from = order.indexOf(id);
+  if (from < 0 || from === target || target < 0 || target >= order.length) return order;
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(target, 0, id);
+  return next;
+}
+
 interface AdminSidebarProps {
   activeTab: AdminTab;
   onTabChange: (tab: AdminTab) => void;
@@ -39,6 +49,9 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
 
   const [order, setOrder] = useState(DEFAULT_ORDER);
   const [draftOrder, setDraftOrder] = useState<AdminTab[] | null>(null);
+  const [dragTarget, setDragTarget] = useState<AdminTab | null>(null);
+  const dragRef = useRef<{ id: AdminTab; pointerId: number } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [saveError, setSaveError] = useState(false);
 
   useEffect(() => {
@@ -50,14 +63,29 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
     }
   }, []);
 
-  const moveTab = (index: number, direction: -1 | 1) => {
-    setDraftOrder(current => {
-      const target = index + direction;
-      if (!current || target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
+  const startDrag = (event: PointerEvent<HTMLButtonElement>, id: AdminTab) => {
+    if (event.button !== 0 || dragRef.current || !listRef.current) return;
+    listRef.current.setPointerCapture(event.pointerId);
+    dragRef.current = { id, pointerId: event.pointerId };
+    setDragTarget(id);
+  };
+
+  const getDropTarget = (event: PointerEvent<HTMLUListElement>) => {
+    const list = event.currentTarget;
+    const bounds = list.parentElement?.getBoundingClientRect();
+    if (!bounds || event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom) return null;
+
+    const rows = Array.from(list.children);
+    const row = rows.find(element => event.clientY <= element.getBoundingClientRect().bottom)
+      ?? rows[rows.length - 1];
+    return (row?.getAttribute("data-tab") as AdminTab | null) ?? null;
+  };
+
+  const endDrag = (event: PointerEvent<HTMLUListElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragTarget(null);
   };
 
   const saveOrder = () => {
@@ -130,34 +158,49 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
 
       {/* 네비게이션 */}
       <nav aria-label="관리자 메뉴" className="min-h-0 flex-1 overflow-y-auto p-4">
-        <ul className="space-y-1">
-          {(draftOrder ?? order).map((id, index, visibleOrder) => {
+        {draftOrder && <p id="admin-menu-order-help" className="mb-2 text-xs text-muted">손잡이를 잡고 원하는 위치로 끌어 놓으세요.</p>}
+        <ul
+          ref={listRef}
+          className="space-y-1"
+          onPointerMove={event => {
+            if (dragRef.current?.pointerId === event.pointerId) setDragTarget(getDropTarget(event));
+          }}
+          onPointerUp={event => {
+            const drag = dragRef.current;
+            if (!drag || drag.pointerId !== event.pointerId) return;
+            const target = getDropTarget(event);
+            if (target) {
+              setDraftOrder(current => current && reorderTabs(current, drag.id, current.indexOf(target)));
+            }
+            endDrag(event);
+          }}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
+        >
+          {(draftOrder ?? order).map((id, index) => {
             const { icon: Icon, label } = MENU_BY_ID[id];
             return (
-              <li key={id}>
+              <li key={id} data-tab={id}>
                 {draftOrder ? (
-                  <div className="flex items-center justify-between gap-1 py-0.5">
-                    <span className="min-w-0 text-sm font-medium text-ink">{label}</span>
-                    <div className="flex shrink-0 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => moveTab(index, -1)}
-                        disabled={index === 0}
-                        aria-label={`${label} 위로 이동`}
-                        className="rounded border border-line p-2 text-ink hover:bg-line-soft disabled:opacity-30"
-                      >
-                        <ArrowUp size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveTab(index, 1)}
-                        disabled={index === visibleOrder.length - 1}
-                        aria-label={`${label} 아래로 이동`}
-                        className="rounded border border-line p-2 text-ink hover:bg-line-soft disabled:opacity-30"
-                      >
-                        <ArrowDown size={14} />
-                      </button>
-                    </div>
+                  <div className={`flex items-center gap-1 rounded border ${
+                    dragTarget === id ? "border-ink bg-line-soft" : "border-line"
+                  }`}>
+                    <button
+                      type="button"
+                      aria-label={`${label} 순서 이동`}
+                      aria-describedby="admin-menu-order-help"
+                      onPointerDown={event => startDrag(event, id)}
+                      onKeyDown={event => {
+                        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                        event.preventDefault();
+                        const target = index + (event.key === "ArrowUp" ? -1 : 1);
+                        setDraftOrder(current => current && reorderTabs(current, id, target));
+                      }}
+                      className="flex h-10 w-10 shrink-0 touch-none select-none items-center justify-center rounded text-ink cursor-grab hover:bg-line-soft active:cursor-grabbing"
+                    >
+                      <GripVertical size={18} aria-hidden="true" />
+                    </button>
+                    <span className="text-sm font-medium text-ink">{label}</span>
                   </div>
                 ) : (
                   <button
