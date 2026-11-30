@@ -1,13 +1,22 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Plus, Edit2, Trash2, Play, Music } from "lucide-react";
+import { Plus, Edit2, Trash2, Play } from "lucide-react";
 
-interface Award {
+const HINT_FIELDS = [
+  { label: "첫 번째 힌트", example: "예) 성실상" },
+  { label: "두 번째 힌트", example: "예) 여자 또는 매일 먼저 인사하는 친구" },
+  { label: "세 번째 힌트", example: "예) 2품 유품자" },
+];
+
+export interface Award {
   id: string;
   name: string;
   studentName: string;
   color: string;
+  hints?: string[];
+  gender?: string;
+  belt?: string;
 }
 
 const CARD_COLORS = [
@@ -23,7 +32,6 @@ export default function AwardsCeremony() {
   const [awards, setAwards] = useState<Award[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingAward, setEditingAward] = useState<Award | null>(null);
-  const [bgmUrl, setBgmUrl] = useState("");
 
   useEffect(() => {
     // Load from localStorage
@@ -31,20 +39,11 @@ export default function AwardsCeremony() {
     if (saved) {
       setAwards(JSON.parse(saved));
     }
-    const savedBgm = localStorage.getItem("awardsBgm");
-    if (savedBgm) {
-      setBgmUrl(savedBgm);
-    }
   }, []);
 
   function saveAwards(newAwards: Award[]) {
     setAwards(newAwards);
     localStorage.setItem("awards", JSON.stringify(newAwards));
-  }
-
-  function saveBgm(url: string) {
-    setBgmUrl(url);
-    localStorage.setItem("awardsBgm", url);
   }
 
   function handleAddAward(award: Omit<Award, "id" | "color">) {
@@ -57,8 +56,10 @@ export default function AwardsCeremony() {
     setShowAddModal(false);
   }
 
-  function handleUpdateAward(award: Award) {
-    saveAwards(awards.map((a) => (a.id === award.id ? award : a)));
+  function handleUpdateAward(details: Omit<Award, "id" | "color">) {
+    const award = editingAward;
+    if (!award) return;
+    saveAwards(awards.map((a) => (a.id === award.id ? { ...a, ...details } : a)));
     setEditingAward(null);
   }
 
@@ -71,7 +72,6 @@ export default function AwardsCeremony() {
   function handleOpenCeremonyPage() {
     // URL에 노출되지 않도록 localStorage를 통해 데이터 전달
     localStorage.setItem("ceremonyAwards", JSON.stringify(awards));
-    localStorage.setItem("ceremonyBgm", bgmUrl);
     const presentationUrl = `/awards-presentation`;
     window.open(presentationUrl, "_blank", "fullscreen=yes,width=1920,height=1080");
   }
@@ -82,28 +82,6 @@ export default function AwardsCeremony() {
         <h1 className="text-2xl font-semibold text-ink mb-2">시상식</h1>
         <p className="text-sm text-muted">
           상과 수상자를 등록하고 프레젠테이션을 진행하세요.
-        </p>
-      </div>
-
-      {/* BGM 설정 */}
-      <div className="mb-6 p-4 border border-line bg-gray-50">
-        <div className="flex items-center gap-2 mb-2">
-          <Music size={18} className="text-muted" />
-          <label className="text-sm font-medium text-ink">배경음악 (YouTube URL)</label>
-        </div>
-        <input
-          type="text"
-          value={bgmUrl}
-          onChange={(e) => saveBgm(e.target.value)}
-          placeholder="https://www.youtube.com/watch?v=..."
-          className="form-input w-full"
-        />
-        <p className="text-xs text-muted mt-1">
-          YouTube 동영상 URL을 입력하면 프레젠테이션에서 배경음악으로 재생됩니다.
-        </p>
-        <p className="text-xs text-orange-600 mt-1">
-          ⚠️ 일부 YouTube 비디오는 저작권 제한으로 외부 사이트에서 재생되지 않을 수 있습니다.
-          재생되지 않을 경우 다른 비디오를 선택해주세요.
         </p>
       </div>
 
@@ -197,7 +175,7 @@ export default function AwardsCeremony() {
 
 interface AwardModalProps {
   award?: Award | null;
-  onSave: (award: any) => void;
+  onSave: (award: Omit<Award, "id" | "color">) => void;
   onClose: () => void;
 }
 
@@ -205,22 +183,24 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
   const [name, setName] = useState(award?.name || "");
   const [studentName, setStudentName] = useState(award?.studentName || "");
 
+  const [hints, setHints] = useState(() => award?.hints ?? [
+    award?.name ?? "",
+    award?.gender ?? "",
+    award?.belt ?? "",
+  ]);
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !studentName.trim()) {
       alert("상 이름과 수상자 이름을 모두 입력해주세요.");
       return;
     }
-    if (award) {
-      onSave({ ...award, name, studentName });
-    } else {
-      onSave({ name, studentName });
-    }
+    onSave({ name: name.trim(), studentName: studentName.trim(), hints: hints.map((hint) => hint.trim()) });
   }
 
   return (
     <div className="fixed inset-0 bg-ink/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white w-full max-w-md p-6 shadow-xl">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto bg-white p-6 shadow-xl">
         <h2 className="text-xl font-semibold text-ink mb-4">
           {award ? "상 수정" : "상 추가"}
         </h2>
@@ -246,6 +226,27 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
               className="form-input w-full"
             />
           </div>
+          <fieldset className="space-y-3 border-t border-line pt-3">
+            <legend className="pr-2 text-sm font-medium text-ink">공개 전 힌트</legend>
+            <p className="text-xs text-muted">입력한 문구가 순서대로 표시돼요. 비워 둔 칸은 건너뛰고, 전부 비우면 상 이름만 표시돼요.</p>
+            {HINT_FIELDS.map(({ label, example }, index) => (
+              <label key={label} className="block text-sm text-muted">
+                {label}
+                <input
+                  type="text"
+                  value={hints[index] ?? ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setHints((previous) => HINT_FIELDS.map((_, position) =>
+                      position === index ? value : previous[position] ?? "",
+                    ));
+                  }}
+                  placeholder={example}
+                  className="form-input mt-1 w-full"
+                />
+              </label>
+            ))}
+          </fieldset>
           <div className="flex gap-3 pt-4">
             <button
               type="button"

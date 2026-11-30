@@ -1,186 +1,298 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-interface Award {
-  id: string;
-  name: string;
-  studentName: string;
-  color: string;
+import type { Award } from "../../components/AwardsCeremony";
+
+const DEMO_AWARD: Award = {
+  id: "demo",
+  name: "성실상",
+  studentName: "백호수",
+  hints: ["성실상", "여자", "2품 유품자"],
+  color: "#FFAE00",
+};
+
+const CLUE_DURATION_MS = 4600;
+const FINAL_CLUE_DURATION_MS = 6200;
+
+function getClues(award: Award) {
+  const clues = (award.hints ?? [award.name, award.gender ?? "", award.belt ?? ""])
+    .map((hint) => hint.trim())
+    .filter(Boolean);
+  return clues.length ? clues : [award.name];
 }
+
+function getRevealDelay(clueCount: number) {
+  return (clueCount - 1) * CLUE_DURATION_MS + FINAL_CLUE_DURATION_MS;
+}
+
+function playCeremonyScore(context: AudioContext, revealAfter: number) {
+  const start = context.currentTime;
+  const master = context.createGain();
+  master.gain.value = 0.55;
+  master.connect(context.destination);
+
+  function note(frequency: number, time: number, length: number, volume: number, type: OscillatorType) {
+    const tone = context.createOscillator();
+    const envelope = context.createGain();
+    tone.type = type;
+    tone.frequency.value = frequency;
+    envelope.gain.setValueAtTime(0.001, time);
+    envelope.gain.exponentialRampToValueAtTime(volume, time + Math.min(0.06, length / 4));
+    envelope.gain.exponentialRampToValueAtTime(0.001, time + length);
+    tone.connect(envelope);
+    envelope.connect(master);
+    tone.start(time);
+    tone.stop(time + length);
+  }
+
+  const noise = context.createBuffer(1, Math.floor(context.sampleRate * 0.25), context.sampleRate);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+  function hit(time: number, frequency: number, length: number, level: number) {
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const envelope = context.createGain();
+    source.buffer = noise;
+    filter.type = "bandpass";
+    filter.frequency.value = frequency;
+    filter.Q.value = 0.65;
+    envelope.gain.setValueAtTime(level, time);
+    envelope.gain.exponentialRampToValueAtTime(0.001, time + length);
+    source.connect(filter);
+    filter.connect(envelope);
+    envelope.connect(master);
+    source.start(time);
+    source.stop(time + length);
+  }
+
+  const breakdown = revealAfter - 0.24;
+  for (let elapsed = 0, step = 0; elapsed < breakdown; step++) {
+    const progress = elapsed / breakdown;
+    const time = start + elapsed;
+    const beat = step % 16;
+    const fill = progress > 0.8;
+    const length = Math.min(0.15, breakdown - elapsed);
+
+    // Sixteenth-note hats, syncopated kicks, and an increasingly dense snare fill.
+    hit(time, 7800, Math.min(0.045, length), step % 2 === 0 ? 0.29 : 0.17);
+    if ([0, 3, 6, 8, 10, 14].includes(beat)) {
+      note(63, time, length, 0.64, "sine");
+      note(125, time, Math.min(0.065, length), 0.21, "triangle");
+    }
+    if (beat === 4 || beat === 12 || (fill && step % 2 === 1) || progress > 0.94) {
+      hit(time, 1950, Math.min(0.11, length), 0.56);
+      note(176, time, Math.min(0.08, length), 0.23, "triangle");
+    }
+    if (beat % 2 === 0) {
+      const frequencies = [146.83, 155.56, 130.81, 138.59];
+      const pitch = frequencies[Math.floor(step / 8) % frequencies.length];
+      note(pitch, time, Math.min(0.1, length), 0.19, "sawtooth");
+      if (fill) note(pitch * 3, time, Math.min(0.07, length), 0.13, "triangle");
+    }
+    elapsed += 60 / (150 + progress * 42) / 4;
+  }
+}
+
+const HINT_VIDEO = "pjd2ZG9UBkA";
+const HINT_VOLUME = 75;
+const FADE_DURATION_MS = 1600;
+
+interface HintPlayer {
+  setVolume(volume: number): void;
+  loadVideoById(videoId: string): void;
+  pauseVideo(): void;
+  destroy(): void;
+}
+
+type YouTubeWindow = Window & {
+  YT?: { Player: new (element: HTMLElement, options: {
+    width: number;
+    height: number;
+    videoId: string;
+    playerVars: { playsinline: number; origin: string };
+    events: {
+      onReady: (event: { target: HintPlayer }) => void;
+      onError: () => void;
+      onAutoplayBlocked: () => void;
+    };
+  }) => HintPlayer };
+  onYouTubeIframeAPIReady?: () => void;
+};
 
 function PresentationContent() {
   const [awards, setAwards] = useState<Award[]>([]);
-  const [bgmUrl, setBgmUrl] = useState("");
   const [selectedAward, setSelectedAward] = useState<Award | null>(null);
   const [stage, setStage] = useState<"main" | "drumroll" | "reveal">("main");
-  const [drumrollAudio] = useState(() => {
-    if (typeof window !== "undefined") {
-      const audio = new Audio("/drumroll.mp3");
-      audio.volume = 0.6;
-      return audio;
-    }
-    return null;
-  });
-  const [fanfareAudio] = useState(() => {
-    if (typeof window !== "undefined") {
-      const audio = new Audio("/fanfare.mp3");
-      audio.volume = 0.7;
-      return audio;
-    }
-    return null;
-  });
+  const [clueIndex, setClueIndex] = useState(0);
+  const soundtrack = useRef<AudioContext | null>(null);
+  const revealFanfare = useRef<AudioBuffer | null>(null);
+  const playerHost = useRef<HTMLDivElement>(null);
+  const hintPlayer = useRef<HintPlayer | null>(null);
+  const backupBeat = useRef<(() => void) | null>(null);
+  const revealFanfareRequest = useRef<Promise<AudioBuffer | null> | null>(null);
 
   useEffect(() => {
     // localStorage에서 데이터 가져오기
+    if (new URLSearchParams(window.location.search).get("demo") === "1") {
+      setAwards([DEMO_AWARD]);
+      return;
+    }
+
     try {
       const ceremonyAwards = localStorage.getItem("ceremonyAwards");
-      const ceremonyBgm = localStorage.getItem("ceremonyBgm");
 
       if (ceremonyAwards) {
         const parsed = JSON.parse(ceremonyAwards);
         setAwards(parsed);
       }
 
-      if (ceremonyBgm) {
-        setBgmUrl(ceremonyBgm);
-      }
     } catch (error) {
       console.error("Failed to load ceremony data:", error);
     }
   }, []);
 
   useEffect(() => {
-    // YouTube IFrame API
-    if (!bgmUrl) return;
-
-    const videoId = extractYouTubeId(bgmUrl);
-    if (!videoId) {
-      console.error("Invalid YouTube URL:", bgmUrl);
-      return;
-    }
-
-    console.log("Loading YouTube player with video ID:", videoId);
-
-    // Initialize player function
-    const initPlayer = () => {
-      if (!(window as any).YT || !(window as any).YT.Player) {
-        console.error("YouTube API not loaded yet");
-        return;
-      }
-
-      console.log("Creating YouTube player...");
-      new (window as any).YT.Player("youtube-player", {
-        videoId: videoId,
-        playerVars: {
-          autoplay: 1,
-          controls: 0,
-          disablekb: 1,
-          fs: 0,
-          modestbranding: 1,
-          loop: 1,
-          playlist: videoId, // Required for loop
-          origin: window.location.origin,
-        },
+    const browser = window as YouTubeWindow;
+    let player: HintPlayer | undefined;
+    const previousReady = browser.onYouTubeIframeAPIReady;
+    const startPlayer = () => {
+      if (!browser.YT?.Player || !playerHost.current || player) return;
+      const mount = document.createElement("div");
+      playerHost.current.appendChild(mount);
+      const useBackup = () => {
+        hintPlayer.current?.pauseVideo();
+        hintPlayer.current = null;
+        backupBeat.current?.();
+      };
+      player = new browser.YT.Player(mount, {
+        width: 240,
+        height: 200,
+        videoId: HINT_VIDEO,
+        playerVars: { playsinline: 1, origin: window.location.origin },
         events: {
-          onReady: (event: any) => {
-            console.log("YouTube player ready, playing...");
-            event.target.playVideo();
-            event.target.setVolume(30); // Set volume to 30%
-          },
-          onStateChange: (event: any) => {
-            console.log("Player state:", event.data);
-          },
-          onError: (event: any) => {
-            console.error("YouTube player error:", event.data);
-            if (event.data === 150 || event.data === 101) {
-              alert("이 YouTube 비디오는 외부 사이트에서 재생할 수 없습니다.\n다른 비디오를 선택하거나, '공유 허용' 설정이 된 비디오를 사용해주세요.");
-            }
-          },
+          onReady: ({ target }) => { hintPlayer.current = target; },
+          onError: useBackup,
+          onAutoplayBlocked: useBackup,
         },
       });
     };
-
-    // Check if API is already loaded
-    if ((window as any).YT && (window as any).YT.Player) {
-      initPlayer();
-    } else {
-      // Set callback before loading script
-      (window as any).onYouTubeIframeAPIReady = initPlayer;
-
-      // Check if script is already loading
-      if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
-        const tag = document.createElement("script");
-        tag.src = "https://www.youtube.com/iframe_api";
-        const firstScriptTag = document.getElementsByTagName("script")[0];
-        firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
-      }
+    const ready = () => { previousReady?.(); startPlayer(); };
+    browser.onYouTubeIframeAPIReady = ready;
+    if (browser.YT?.Player) startPlayer();
+    else if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const script = document.createElement("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.async = true;
+      document.head.appendChild(script);
     }
-  }, [bgmUrl]);
+    return () => {
+      player?.destroy();
+      hintPlayer.current = null;
+      if (browser.onYouTubeIframeAPIReady === ready) browser.onYouTubeIframeAPIReady = previousReady;
+    };
+  }, []);
+
+  useEffect(() => () => {
+    if (soundtrack.current) void soundtrack.current.close().catch(() => {});
+  }, []);
 
   useEffect(() => {
-    if (selectedAward) {
-      // Stage transitions
-      setStage("drumroll");
-
-      // Play drumroll sound effect
-      if (drumrollAudio) {
-        drumrollAudio.currentTime = 0;
-        drumrollAudio.play().catch((error) => {
-          console.error("Failed to play drumroll:", error);
-        });
+    if (!selectedAward) return;
+    const clues = getClues(selectedAward);
+    const clueTimers = clues.slice(1).map((_, index) =>
+      setTimeout(() => setClueIndex(index + 1), (index + 1) * CLUE_DURATION_MS),
+    );
+    const duration = getRevealDelay(clues.length);
+    const fadeSteps = 16;
+    const fadeTimers = Array.from({ length: fadeSteps }, (_, index) =>
+      setTimeout(() => {
+        hintPlayer.current?.setVolume(Math.round(HINT_VOLUME * (1 - (index + 1) / fadeSteps) ** 2));
+      }, duration - FADE_DURATION_MS + index * FADE_DURATION_MS / fadeSteps),
+    );
+    const timer = setTimeout(() => {
+      hintPlayer.current?.pauseVideo();
+      backupBeat.current = null;
+      setStage("reveal");
+      const context = soundtrack.current;
+      const buffer = revealFanfare.current;
+      if (context && buffer) {
+        const source = context.createBufferSource();
+        const gain = context.createGain();
+        source.buffer = buffer;
+        gain.gain.value = 0.95;
+        source.connect(gain);
+        gain.connect(context.destination);
+        source.start();
       }
-
-      const timer = setTimeout(() => {
-        setStage("reveal");
-        // Fade out or stop drumroll
-        if (drumrollAudio) {
-          drumrollAudio.pause();
-        }
-        // Play fanfare when revealing the winner
-        if (fanfareAudio) {
-          fanfareAudio.currentTime = 0;
-          fanfareAudio.play().catch((error) => {
-            console.error("Failed to play fanfare:", error);
-          });
-        }
-      }, 3000);
-
-      return () => {
-        clearTimeout(timer);
-        if (drumrollAudio) {
-          drumrollAudio.pause();
-          drumrollAudio.currentTime = 0;
-        }
-        if (fanfareAudio) {
-          fanfareAudio.pause();
-          fanfareAudio.currentTime = 0;
-        }
-      };
-    }
-  }, [selectedAward, drumrollAudio, fanfareAudio]);
-
-  function extractYouTubeId(url: string): string | null {
-    const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\s]+)/);
-    return match ? match[1] : null;
-  }
+    }, duration);
+    return () => {
+      clearTimeout(timer);
+      [...clueTimers, ...fadeTimers].forEach(clearTimeout);
+    };
+  }, [selectedAward]);
 
   function handleAwardClick(award: Award) {
+    stopSoundtrack();
+    const deadline = performance.now() + getRevealDelay(getClues(award).length);
+    if (typeof AudioContext !== "undefined") {
+      try {
+        const context = new AudioContext();
+        soundtrack.current = context;
+        void context.resume().catch(() => {});
+        revealFanfareRequest.current ??= fetch("/fanfare.mp3")
+          .then((response) => {
+            if (!response.ok) throw new Error("기존 팡파르 파일을 불러오지 못했습니다.");
+            return response.arrayBuffer();
+          })
+          .then((bytes) => context.decodeAudioData(bytes))
+          .catch(() => {
+            revealFanfareRequest.current = null;
+            return null;
+          });
+        void revealFanfareRequest.current.then((buffer) => {
+          if (buffer) revealFanfare.current = buffer;
+        });
+        backupBeat.current = () => {
+          backupBeat.current = null;
+          const remaining = (deadline - performance.now()) / 1000;
+          if (remaining > 0.5 && soundtrack.current === context) playCeremonyScore(context, remaining);
+        };
+      } catch (error) {
+        stopSoundtrack();
+        console.warn("시상식 음악을 재생하지 못했습니다.", error);
+      }
+    }
+    if (hintPlayer.current) {
+      hintPlayer.current.setVolume(HINT_VOLUME);
+      hintPlayer.current.loadVideoById(HINT_VIDEO);
+    } else {
+      backupBeat.current?.();
+    }
+    setClueIndex(0);
+    setStage("drumroll");
     setSelectedAward(award);
   }
 
+  function stopSoundtrack() {
+    backupBeat.current = null;
+    const context = soundtrack.current;
+    soundtrack.current = null;
+    if (context) void context.close().catch(() => {});
+  }
+
   function handleBackToMain() {
+    stopSoundtrack();
     setSelectedAward(null);
     setStage("main");
   }
 
+  const clue = selectedAward ? getClues(selectedAward)[clueIndex] : undefined;
+
   return (
     <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden">
-      {/* YouTube player (hidden) */}
-      <div className="absolute -left-[9999px] w-0 h-0 overflow-hidden">
-        <div id="youtube-player"></div>
-      </div>
-
+      <div ref={playerHost} className="absolute bottom-3 right-3 z-20" aria-label="힌트 배경음악" />
       {/* Subtle background pattern */}
       <div className="absolute inset-0 opacity-10">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_transparent_0%,_black_100%)]"></div>
@@ -232,23 +344,17 @@ function PresentationContent() {
         </div>
       )}
 
-      {/* Presentation: Drumroll */}
-      {selectedAward && stage === "drumroll" && (
-        <div className="text-center">
-          <h2 className="text-5xl md:text-7xl font-bold text-white mb-8 drop-shadow-2xl animate-bounce-slow">
-            {selectedAward.name}
-          </h2>
-          <div className="text-4xl md:text-6xl font-black text-yellow-300 animate-pulse">
-            🥁 두구두구두구... 🥁
-          </div>
-          <div className="mt-8 flex justify-center gap-4">
-            {[...Array(5)].map((_, i) => (
-              <div
-                key={i}
-                className="w-4 h-4 bg-white rounded-full animate-bounce"
-                style={{ animationDelay: `${i * 0.1}s` }}
-              />
-            ))}
+      {selectedAward && stage === "drumroll" && clue && (
+        <div className="relative z-10 w-full max-w-4xl px-6 text-center" aria-live="polite">
+          <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 px-6 py-16 shadow-2xl sm:py-24">
+            <div key={clueIndex} className="clue-enter">
+              <h2 className="break-words text-4xl font-black text-white sm:text-7xl">{clue}</h2>
+            </div>
+            <div className="mt-8 flex justify-center gap-2" aria-hidden="true">
+              {getClues(selectedAward).map((_, index) => (
+                <span key={index} className={`h-1 w-10 rounded-full ${index <= clueIndex ? "bg-yellow-300" : "bg-white/20"}`} />
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -261,7 +367,7 @@ function PresentationContent() {
           </h2>
           <div className="relative">
             <div className="absolute inset-0 bg-yellow-300 blur-3xl animate-pulse" />
-            <h1 className="relative text-8xl md:text-[12rem] font-black text-yellow-300 drop-shadow-2xl animate-bounce-once">
+            <h1 className="relative break-keep px-4 text-6xl sm:text-8xl md:text-[12rem] font-black text-yellow-300 drop-shadow-2xl animate-bounce-once">
               {selectedAward.studentName}
             </h1>
           </div>
@@ -328,6 +434,11 @@ function PresentationContent() {
           }
           100% {
             transform: scale(1) rotate(0deg);
+          }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .clue-enter {
+            animation: fade-in 650ms ease-out;
           }
         }
         .animate-fade-in {
