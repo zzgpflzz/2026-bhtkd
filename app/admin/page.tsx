@@ -98,6 +98,14 @@ const GRADE_FILTER_OPTIONS = [
 ] as const;
 type GradeFilterType = (typeof GRADE_FILTER_OPTIONS)[number];
 
+const CURRENT_GRADES = new Set<Grade>(Object.values(GRADES_BY_CATEGORY).flat());
+
+function getRecordedGrade(student: Student, latestPassed?: Exam): Grade | undefined {
+  if (student.currentGrade && CURRENT_GRADES.has(student.currentGrade)) return student.currentGrade;
+  const grade = latestPassed?.targetGrade;
+  return grade && CURRENT_GRADES.has(grade) ? grade : undefined;
+}
+
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
   const [pw, setPw] = useState("");
@@ -118,12 +126,20 @@ export default function AdminPage() {
   const [showManualCertificateModal, setShowManualCertificateModal] = useState(false);
   // 전체 학생의 임시저장본 (일괄 저장용)
   const [allDraftExams, setAllDraftExams] = useState<Exam[]>([]);
+  const [latestPassedByStudent, setLatestPassedByStudent] = useState(new Map<string, Exam>());
   const [bulkSavingDrafts, setBulkSavingDrafts] = useState(false);
 
   const refreshAllDrafts = async (force = false) => {
     try {
       const list = await loadExams(force);
-      setAllDraftExams((list || []).filter((e) => e.isDraft === true));
+      setAllDraftExams(list.filter((e) => e.isDraft === true));
+      const latest = new Map<string, Exam>();
+      for (const exam of list) {
+        if (exam.isDraft || !exam.passed || !CURRENT_GRADES.has(exam.targetGrade)) continue;
+        const previous = latest.get(exam.studentId);
+        if (!previous || exam.examDate > previous.examDate) latest.set(exam.studentId, exam);
+      }
+      setLatestPassedByStudent(latest);
     } catch (error) {
       console.error("❌ Load drafts error:", error);
     }
@@ -194,6 +210,8 @@ export default function AdminPage() {
         return a.birthDate.localeCompare(b.birthDate);
       }
     });
+
+  const recordedGrade = (student: Student) => getRecordedGrade(student, latestPassedByStudent.get(student.id));
 
   const handleSaveStudent = async (s: Student) => {
     const prevStudents = [...students];
@@ -375,9 +393,7 @@ export default function AdminPage() {
       }
 
       // UI 강제 업데이트 (임시저장/최종저장 반영)
-      if (selectedStudent) {
-        setSelectedStudent({ ...selectedStudent });
-      }
+      setSelectedStudent((student) => student ? { ...student } : null);
       refreshAllDrafts();
     } catch (error) {
       console.error("❌ Save exam error:", error);
@@ -707,7 +723,7 @@ export default function AdminPage() {
                                 {s.name}
                               </div>
                               <div className="text-xs text-muted">
-                                {s.birthDate}
+                                {s.birthDate} · {recordedGrade(s) ?? "품·급 미등록"}
                               </div>
                             </div>
                           </div>
@@ -785,13 +801,17 @@ export default function AdminPage() {
               {selectedStudent ? (
                 <StudentDetail
                   student={selectedStudent}
+                  currentGrade={recordedGrade(selectedStudent)}
                   onEditStudent={() =>
-                    setEditingStudent({ ...selectedStudent })
+                    setEditingStudent({ ...selectedStudent, currentGrade: recordedGrade(selectedStudent) })
                   }
                   onDeleteStudent={handleDeleteStudent}
                   onAddExam={async () => {
                     const template = await newExamTemplateWithPrevious(selectedStudent.id);
-                    setEditingExam(template);
+                    const currentGrade = recordedGrade(selectedStudent);
+                    setEditingExam(currentGrade
+                      ? { ...template, currentGrade, targetGrade: getNextGrade(currentGrade) }
+                      : template);
                   }}
                   onEditExam={(exam) => setEditingExam({ ...exam })}
                   onDeleteExam={handleDeleteExam}
@@ -874,6 +894,7 @@ export default function AdminPage() {
 // ─────────────────────────────────────────────
 function StudentDetail({
   student,
+  currentGrade,
   onEditStudent,
   onDeleteStudent,
   onAddExam,
@@ -881,6 +902,7 @@ function StudentDetail({
   onDeleteExam,
 }: {
   student: Student;
+  currentGrade?: Grade;
   onEditStudent: () => void;
   onDeleteStudent: (id: string) => Promise<void>;
   onAddExam: () => void;
@@ -947,6 +969,10 @@ function StudentDetail({
               <span className="text-ink">
                 {getSchoolGrade(student.birthDate).label}
               </span>
+            </div>
+            <div>
+              <span className="text-muted">현재 품·급:</span>{" "}
+              <span className="text-ink">{currentGrade ?? "미등록"}</span>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-muted">구분:</span>{" "}
@@ -1176,7 +1202,13 @@ function StudentEditModal({
       alert("이름과 생년월일은 필수 항목입니다.");
       return;
     }
-    await onSave(form);
+    const currentGrade = form.currentGrade;
+    if (!currentGrade) {
+      await onSave(form);
+      return;
+    }
+    const isColorBelt = GRADES_BY_CATEGORY.유급.includes(currentGrade);
+    await onSave({ ...form, hasBlackBelt: !isColorBelt, isColorBelt });
   };
 
   return (
@@ -1300,6 +1332,27 @@ function StudentEditModal({
             />
           </Field>
 
+          <Field label="현재 품·급">
+            <select
+              value={form.currentGrade ?? ""}
+              onChange={(e) => {
+                const currentGrade = e.target.value as Grade;
+                const isColorBelt = GRADES_BY_CATEGORY.유급.includes(currentGrade);
+                setForm((previous) => ({ ...previous, currentGrade, hasBlackBelt: !isColorBelt, isColorBelt }));
+              }}
+              className="form-input"
+            >
+              <option value="" disabled>미등록</option>
+              {POOM_CATEGORIES.map((category) => (
+                <optgroup key={category} label={category}>
+                  {GRADES_BY_CATEGORY[category].map((grade) => (
+                    <option key={grade} value={grade}>{grade}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+
           <div className="pt-3 border-t border-line space-y-2">
             <p className="text-xs font-semibold text-ink-soft mb-2">
               구분 (admin 전용)
@@ -1308,7 +1361,8 @@ function StudentEditModal({
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={form.hasBlackBelt || false}
+                  disabled={!!form.currentGrade}
+                  checked={form.currentGrade ? !GRADES_BY_CATEGORY.유급.includes(form.currentGrade) : !!form.hasBlackBelt}
                   onChange={(e) => update("hasBlackBelt", e.target.checked)}
                   className="w-4 h-4 accent-[#FF0044]"
                 />
@@ -1317,7 +1371,8 @@ function StudentEditModal({
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={form.isColorBelt || false}
+                  disabled={!!form.currentGrade}
+                  checked={form.currentGrade ? GRADES_BY_CATEGORY.유급.includes(form.currentGrade) : !!form.isColorBelt}
                   onChange={(e) => update("isColorBelt", e.target.checked)}
                   className="w-4 h-4 accent-[#FF0044]"
                 />
