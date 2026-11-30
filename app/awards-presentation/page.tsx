@@ -13,6 +13,9 @@ const DEMO_AWARD: Award = {
   color: "#FFAE00",
 };
 
+const CLUE_DURATION_MS = 2800;
+const FINAL_CLUE_DURATION_MS = 3600;
+
 function getClues(award: Award) {
   const clues = [{ label: "시상 부문", value: award.name }];
   if (award.gender) clues.push({ label: "성별", value: award.gender });
@@ -30,6 +33,7 @@ function PresentationContent() {
     if (typeof window !== "undefined") {
       const audio = new Audio("/drumroll.mp3");
       audio.volume = 0.6;
+      audio.loop = true;
       return audio;
     }
     return null;
@@ -149,10 +153,10 @@ function PresentationContent() {
       }
 
       const clues = getClues(selectedAward);
-      const stepMs = 1450;
       const clueTimers = clues.slice(1).map((_, index) =>
-        setTimeout(() => setClueIndex(index + 1), (index + 1) * stepMs),
+        setTimeout(() => setClueIndex(index + 1), (index + 1) * CLUE_DURATION_MS),
       );
+      const revealDelay = (clues.length - 1) * CLUE_DURATION_MS + FINAL_CLUE_DURATION_MS;
 
       const timer = setTimeout(() => {
         setStage("reveal");
@@ -167,7 +171,7 @@ function PresentationContent() {
             console.error("Failed to play fanfare:", error);
           });
         }
-      }, Math.max(3000, clues.length * stepMs));
+      }, revealDelay);
 
       return () => {
         clearTimeout(timer);
@@ -263,7 +267,7 @@ function PresentationContent() {
       {selectedAward && stage === "drumroll" && clue && (
         <div className="relative z-10 w-full max-w-4xl px-6 text-center" aria-live="polite">
           <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 px-6 py-16 shadow-2xl sm:py-24">
-            <div key={clue.label} className="motion-safe:animate-pulse">
+            <div key={clue.label} className="motion-safe:animate-fade-in">
               <p className="mb-4 text-lg font-semibold text-yellow-200 sm:text-2xl">{clue.label}</p>
               <h2 className="break-keep text-4xl font-black text-white sm:text-7xl">{clue.value}</h2>
             </div>
