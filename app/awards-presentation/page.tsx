@@ -13,8 +13,8 @@ const DEMO_AWARD: Award = {
   color: "#FFAE00",
 };
 
-const CLUE_DURATION_MS = 2800;
-const FINAL_CLUE_DURATION_MS = 3600;
+const CLUE_DURATION_MS = 5600;
+const FINAL_CLUE_DURATION_MS = 7200;
 
 function getClues(award: Award) {
   const clues = [{ label: "시상 부문", value: award.name }];
