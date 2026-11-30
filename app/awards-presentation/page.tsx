@@ -2,11 +2,22 @@
 
 import { useEffect, useState } from "react";
 
-interface Award {
-  id: string;
-  name: string;
-  studentName: string;
-  color: string;
+import type { Award } from "../../components/AwardsCeremony";
+
+const DEMO_AWARD: Award = {
+  id: "demo",
+  name: "성실상",
+  studentName: "백호수",
+  gender: "여",
+  belt: "2품 유품자",
+  color: "#FFAE00",
+};
+
+function getClues(award: Award) {
+  const clues = [{ label: "시상 부문", value: award.name }];
+  if (award.gender) clues.push({ label: "성별", value: award.gender });
+  if (award.belt) clues.push({ label: "유급·유품", value: award.belt });
+  return clues;
 }
 
 function PresentationContent() {
@@ -14,6 +25,7 @@ function PresentationContent() {
   const [bgmUrl, setBgmUrl] = useState("");
   const [selectedAward, setSelectedAward] = useState<Award | null>(null);
   const [stage, setStage] = useState<"main" | "drumroll" | "reveal">("main");
+  const [clueIndex, setClueIndex] = useState(0);
   const [drumrollAudio] = useState(() => {
     if (typeof window !== "undefined") {
       const audio = new Audio("/drumroll.mp3");
@@ -33,6 +45,11 @@ function PresentationContent() {
 
   useEffect(() => {
     // localStorage에서 데이터 가져오기
+    if (new URLSearchParams(window.location.search).get("demo") === "1") {
+      setAwards([DEMO_AWARD]);
+      return;
+    }
+
     try {
       const ceremonyAwards = localStorage.getItem("ceremonyAwards");
       const ceremonyBgm = localStorage.getItem("ceremonyBgm");
@@ -131,6 +148,12 @@ function PresentationContent() {
         });
       }
 
+      const clues = getClues(selectedAward);
+      const stepMs = 1450;
+      const clueTimers = clues.slice(1).map((_, index) =>
+        setTimeout(() => setClueIndex(index + 1), (index + 1) * stepMs),
+      );
+
       const timer = setTimeout(() => {
         setStage("reveal");
         // Fade out or stop drumroll
@@ -144,10 +167,11 @@ function PresentationContent() {
             console.error("Failed to play fanfare:", error);
           });
         }
-      }, 3000);
+      }, Math.max(3000, clues.length * stepMs));
 
       return () => {
         clearTimeout(timer);
+        clueTimers.forEach((clueTimer) => clearTimeout(clueTimer));
         if (drumrollAudio) {
           drumrollAudio.pause();
           drumrollAudio.currentTime = 0;
@@ -166,6 +190,8 @@ function PresentationContent() {
   }
 
   function handleAwardClick(award: Award) {
+    setClueIndex(0);
+    setStage("drumroll");
     setSelectedAward(award);
   }
 
@@ -173,6 +199,8 @@ function PresentationContent() {
     setSelectedAward(null);
     setStage("main");
   }
+
+  const clue = selectedAward ? getClues(selectedAward)[clueIndex] : undefined;
 
   return (
     <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden">
@@ -232,23 +260,18 @@ function PresentationContent() {
         </div>
       )}
 
-      {/* Presentation: Drumroll */}
-      {selectedAward && stage === "drumroll" && (
-        <div className="text-center">
-          <h2 className="text-5xl md:text-7xl font-bold text-white mb-8 drop-shadow-2xl animate-bounce-slow">
-            {selectedAward.name}
-          </h2>
-          <div className="text-4xl md:text-6xl font-black text-yellow-300 animate-pulse">
-            🥁 두구두구두구... 🥁
-          </div>
-          <div className="mt-8 flex justify-center gap-4">
-            {[...Array(5)].map((_, i) => (
-              <div
-                key={i}
-                className="w-4 h-4 bg-white rounded-full animate-bounce"
-                style={{ animationDelay: `${i * 0.1}s` }}
-              />
-            ))}
+      {selectedAward && stage === "drumroll" && clue && (
+        <div className="relative z-10 w-full max-w-4xl px-6 text-center" aria-live="polite">
+          <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 px-6 py-16 shadow-2xl sm:py-24">
+            <div key={clue.label} className="motion-safe:animate-pulse">
+              <p className="mb-4 text-lg font-semibold text-yellow-200 sm:text-2xl">{clue.label}</p>
+              <h2 className="break-keep text-4xl font-black text-white sm:text-7xl">{clue.value}</h2>
+            </div>
+            <div className="mt-8 flex justify-center gap-2" aria-hidden="true">
+              {getClues(selectedAward).map(({ label }, index) => (
+                <span key={label} className={`h-1 w-10 rounded-full ${index <= clueIndex ? "bg-yellow-300" : "bg-white/20"}`} />
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -261,7 +284,7 @@ function PresentationContent() {
           </h2>
           <div className="relative">
             <div className="absolute inset-0 bg-yellow-300 blur-3xl animate-pulse" />
-            <h1 className="relative text-8xl md:text-[12rem] font-black text-yellow-300 drop-shadow-2xl animate-bounce-once">
+            <h1 className="relative break-keep px-4 text-6xl sm:text-8xl md:text-[12rem] font-black text-yellow-300 drop-shadow-2xl animate-bounce-once">
               {selectedAward.studentName}
             </h1>
           </div>
