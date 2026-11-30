@@ -29,7 +29,6 @@ function getRevealDelay(clueCount: number) {
 
 function playCeremonyScore(context: AudioContext, revealAfter: number) {
   const start = context.currentTime;
-  const reveal = start + revealAfter;
   const master = context.createGain();
   master.gain.value = 0.55;
   master.connect(context.destination);
@@ -48,56 +47,53 @@ function playCeremonyScore(context: AudioContext, revealAfter: number) {
     tone.stop(time + length);
   }
 
-  const suspenseLength = revealAfter - 0.48;
   const noise = context.createBuffer(1, Math.floor(context.sampleRate * 0.25), context.sampleRate);
   const samples = noise.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
 
-  function drum(time: number, volume: number) {
+  function hit(time: number, frequency: number, length: number, level: number) {
     const source = context.createBufferSource();
     const filter = context.createBiquadFilter();
     const envelope = context.createGain();
     source.buffer = noise;
     filter.type = "bandpass";
-    filter.frequency.value = 1550;
-    envelope.gain.setValueAtTime(volume, time);
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
+    filter.frequency.value = frequency;
+    filter.Q.value = 0.65;
+    envelope.gain.setValueAtTime(level, time);
+    envelope.gain.exponentialRampToValueAtTime(0.001, time + length);
     source.connect(filter);
     filter.connect(envelope);
     envelope.connect(master);
     source.start(time);
-    source.stop(time + 0.14);
+    source.stop(time + length);
   }
 
-  for (let elapsed = 0; elapsed < suspenseLength - 0.24;) {
-    const progress = elapsed / suspenseLength;
+  const breakdown = revealAfter - 0.24;
+  for (let elapsed = 0, step = 0; elapsed < breakdown; step++) {
+    const progress = elapsed / breakdown;
     const time = start + elapsed;
-    note(48, time, 0.2, 0.48, "sine");
-    note(42, time + 0.13, 0.11, 0.24, "sine");
-    elapsed += 1.22 - progress * 0.78;
-  }
+    const beat = step % 16;
+    const fill = progress > 0.8;
+    const length = Math.min(0.15, breakdown - elapsed);
 
-  for (let elapsed = 0; elapsed < suspenseLength - 0.35;) {
-    const progress = elapsed / suspenseLength;
-    const time = start + elapsed;
-    const length = Math.min(1.8, suspenseLength - elapsed);
-    note(73.42, time, length, 0.12, "triangle");
-    note(77.78 + progress * 8, time, length, 0.08 + progress * 0.07, "triangle");
-    note(311.13 + progress * 175, time, length, 0.022 + progress * 0.045, "sawtooth");
-    elapsed += 1.1;
+    // Sixteenth-note hats, syncopated kicks, and an increasingly dense snare fill.
+    hit(time, 7800, Math.min(0.045, length), step % 2 === 0 ? 0.29 : 0.17);
+    if ([0, 3, 6, 8, 10, 14].includes(beat)) {
+      note(63, time, length, 0.64, "sine");
+      note(125, time, Math.min(0.065, length), 0.21, "triangle");
+    }
+    if (beat === 4 || beat === 12 || (fill && step % 2 === 1) || progress > 0.94) {
+      hit(time, 1950, Math.min(0.11, length), 0.56);
+      note(176, time, Math.min(0.08, length), 0.23, "triangle");
+    }
+    if (beat % 2 === 0) {
+      const frequencies = [146.83, 155.56, 130.81, 138.59];
+      const pitch = frequencies[Math.floor(step / 8) % frequencies.length];
+      note(pitch, time, Math.min(0.1, length), 0.19, "sawtooth");
+      if (fill) note(pitch * 3, time, Math.min(0.07, length), 0.13, "triangle");
+    }
+    elapsed += 60 / (150 + progress * 42) / 4;
   }
-
-  for (let elapsed = suspenseLength * 0.42; elapsed < suspenseLength - 0.14;) {
-    const progress = elapsed / suspenseLength;
-    drum(start + elapsed, 0.08 + progress * 0.3);
-    elapsed += 0.68 * (1 - progress) + 0.07;
-  }
-
-  note(48, reveal, 0.85, 0.6, "sine");
-  drum(reveal, 0.55);
-  [146.83, 220, 293.66, 369.99, 440, 587.33].forEach((frequency, index) =>
-    note(frequency, reveal + index * 0.036, 1.65, 0.12, "triangle"),
-  );
 }
 
 function PresentationContent() {
@@ -106,6 +102,8 @@ function PresentationContent() {
   const [stage, setStage] = useState<"main" | "drumroll" | "reveal">("main");
   const [clueIndex, setClueIndex] = useState(0);
   const soundtrack = useRef<AudioContext | null>(null);
+  const revealDrum = useRef<AudioBuffer | null>(null);
+  const revealDrumRequest = useRef<Promise<AudioBuffer | null> | null>(null);
 
   useEffect(() => {
     // localStorage에서 데이터 가져오기
@@ -137,7 +135,20 @@ function PresentationContent() {
     const clueTimers = clues.slice(1).map((_, index) =>
       setTimeout(() => setClueIndex(index + 1), (index + 1) * CLUE_DURATION_MS),
     );
-    const timer = setTimeout(() => setStage("reveal"), getRevealDelay(clues.length));
+    const timer = setTimeout(() => {
+      setStage("reveal");
+      const context = soundtrack.current;
+      const buffer = revealDrum.current;
+      if (context && buffer) {
+        const source = context.createBufferSource();
+        const gain = context.createGain();
+        source.buffer = buffer;
+        gain.gain.value = 0.72;
+        source.connect(gain);
+        gain.connect(context.destination);
+        source.start();
+      }
+    }, getRevealDelay(clues.length));
     return () => {
       clearTimeout(timer);
       clueTimers.forEach((clueTimer) => clearTimeout(clueTimer));
@@ -151,6 +162,19 @@ function PresentationContent() {
         const context = new AudioContext();
         soundtrack.current = context;
         void context.resume().catch(() => {});
+        revealDrumRequest.current ??= fetch("/drumroll.mp3")
+          .then((response) => {
+            if (!response.ok) throw new Error("기존 드럼 파일을 불러오지 못했습니다.");
+            return response.arrayBuffer();
+          })
+          .then((bytes) => context.decodeAudioData(bytes))
+          .catch(() => {
+            revealDrumRequest.current = null;
+            return null;
+          });
+        void revealDrumRequest.current.then((buffer) => {
+          if (buffer) revealDrum.current = buffer;
+        });
         playCeremonyScore(context, getRevealDelay(getClues(award).length) / 1000);
       } catch (error) {
         stopSoundtrack();
