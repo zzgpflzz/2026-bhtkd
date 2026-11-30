@@ -976,17 +976,17 @@ function StudentDetail({
             </div>
             <div className="flex items-center gap-3">
               <span className="text-muted">구분:</span>{" "}
-              {student.hasBlackBelt && (
+              {(currentGrade ? !GRADES_BY_CATEGORY.유급.includes(currentGrade) : student.hasBlackBelt) && (
                 <span className="text-[11px] px-1.5 py-0.5 bg-ink text-paper">
                   유품자
                 </span>
               )}
-              {student.isColorBelt && (
+              {(currentGrade ? GRADES_BY_CATEGORY.유급.includes(currentGrade) : student.isColorBelt) && (
                 <span className="text-[11px] px-1.5 py-0.5 border border-line text-ink-soft">
                   유급자
                 </span>
               )}
-              {!student.hasBlackBelt && !student.isColorBelt && (
+              {!currentGrade && !student.hasBlackBelt && !student.isColorBelt && (
                 <span className="text-xs text-muted">미설정</span>
               )}
             </div>
@@ -1335,11 +1335,7 @@ function StudentEditModal({
           <Field label="현재 품·급">
             <select
               value={form.currentGrade ?? ""}
-              onChange={(e) => {
-                const currentGrade = e.target.value as Grade;
-                const isColorBelt = GRADES_BY_CATEGORY.유급.includes(currentGrade);
-                setForm((previous) => ({ ...previous, currentGrade, hasBlackBelt: !isColorBelt, isColorBelt }));
-              }}
+              onChange={(e) => update("currentGrade", e.target.value as Grade)}
               className="form-input"
             >
               <option value="" disabled>미등록</option>
