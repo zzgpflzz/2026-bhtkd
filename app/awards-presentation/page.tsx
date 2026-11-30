@@ -48,22 +48,55 @@ function playCeremonyScore(context: AudioContext, revealAfter: number) {
     tone.stop(time + length);
   }
 
-  // A low pulse and a minor arpeggio build into a short major fanfare.
-  const notes = [146.83, 174.61, 220, 293.66, 329.63, 349.23];
-  for (let elapsed = 0, beat = 0; elapsed < revealAfter - 0.45; beat++) {
-    const progress = elapsed / revealAfter;
-    const time = start + elapsed;
-    const octave = progress > 0.72 ? 2 : 1;
-    note(notes[beat % notes.length] * octave, time, 0.45, 0.045 + progress * 0.075, "triangle");
-    if (beat % 2 === 0) note(73.42, time, 0.55, 0.1 + progress * 0.08, "sine");
-    elapsed += progress < 0.62 ? 0.58 : 0.3;
+  const suspenseLength = revealAfter - 0.48;
+  const noise = context.createBuffer(1, Math.floor(context.sampleRate * 0.25), context.sampleRate);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+
+  function drum(time: number, volume: number) {
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const envelope = context.createGain();
+    source.buffer = noise;
+    filter.type = "bandpass";
+    filter.frequency.value = 1550;
+    envelope.gain.setValueAtTime(volume, time);
+    envelope.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
+    source.connect(filter);
+    filter.connect(envelope);
+    envelope.connect(master);
+    source.start(time);
+    source.stop(time + 0.14);
   }
 
-  [293.66, 369.99, 440, 587.33].forEach((frequency, index) =>
-    note(frequency, reveal + index * 0.13, 0.65, 0.14, "triangle"),
-  );
-  [146.83, 293.66, 369.99, 440, 587.33].forEach((frequency) =>
-    note(frequency, reveal + 0.52, 1.8, 0.12, "triangle"),
+  for (let elapsed = 0; elapsed < suspenseLength - 0.24;) {
+    const progress = elapsed / suspenseLength;
+    const time = start + elapsed;
+    note(48, time, 0.2, 0.48, "sine");
+    note(42, time + 0.13, 0.11, 0.24, "sine");
+    elapsed += 1.22 - progress * 0.78;
+  }
+
+  for (let elapsed = 0; elapsed < suspenseLength - 0.35;) {
+    const progress = elapsed / suspenseLength;
+    const time = start + elapsed;
+    const length = Math.min(1.8, suspenseLength - elapsed);
+    note(73.42, time, length, 0.12, "triangle");
+    note(77.78 + progress * 8, time, length, 0.08 + progress * 0.07, "triangle");
+    note(311.13 + progress * 175, time, length, 0.022 + progress * 0.045, "sawtooth");
+    elapsed += 1.1;
+  }
+
+  for (let elapsed = suspenseLength * 0.42; elapsed < suspenseLength - 0.14;) {
+    const progress = elapsed / suspenseLength;
+    drum(start + elapsed, 0.08 + progress * 0.3);
+    elapsed += 0.68 * (1 - progress) + 0.07;
+  }
+
+  note(48, reveal, 0.85, 0.6, "sine");
+  drum(reveal, 0.55);
+  [146.83, 220, 293.66, 369.99, 440, 587.33].forEach((frequency, index) =>
+    note(frequency, reveal + index * 0.036, 1.65, 0.12, "triangle"),
   );
 }
 
