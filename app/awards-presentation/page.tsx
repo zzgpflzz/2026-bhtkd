@@ -8,8 +8,7 @@ const DEMO_AWARD: Award = {
   id: "demo",
   name: "성실상",
   studentName: "백호수",
-  gender: "여",
-  belt: "2품 유품자",
+  hints: ["성실상", "여자", "2품 유품자"],
   color: "#FFAE00",
 };
 
@@ -17,10 +16,10 @@ const CLUE_DURATION_MS = 4600;
 const FINAL_CLUE_DURATION_MS = 6200;
 
 function getClues(award: Award) {
-  const clues = [{ label: "시상 부문", value: award.name }];
-  if (award.gender) clues.push({ label: "성별", value: award.gender });
-  if (award.belt) clues.push({ label: "유급·유품", value: award.belt });
-  return clues;
+  const clues = (award.hints ?? [award.name, award.gender ?? "", award.belt ?? ""])
+    .map((hint) => hint.trim())
+    .filter(Boolean);
+  return clues.length ? clues : [award.name];
 }
 
 function getRevealDelay(clueCount: number) {
@@ -348,13 +347,12 @@ function PresentationContent() {
       {selectedAward && stage === "drumroll" && clue && (
         <div className="relative z-10 w-full max-w-4xl px-6 text-center" aria-live="polite">
           <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 px-6 py-16 shadow-2xl sm:py-24">
-            <div key={clue.label} className="clue-enter">
-              <p className="mb-4 text-lg font-semibold text-yellow-200 sm:text-2xl">{clue.label}</p>
-              <h2 className="break-keep text-4xl font-black text-white sm:text-7xl">{clue.value}</h2>
+            <div key={clueIndex} className="clue-enter">
+              <h2 className="break-words text-4xl font-black text-white sm:text-7xl">{clue}</h2>
             </div>
             <div className="mt-8 flex justify-center gap-2" aria-hidden="true">
-              {getClues(selectedAward).map(({ label }, index) => (
-                <span key={label} className={`h-1 w-10 rounded-full ${index <= clueIndex ? "bg-yellow-300" : "bg-white/20"}`} />
+              {getClues(selectedAward).map((_, index) => (
+                <span key={index} className={`h-1 w-10 rounded-full ${index <= clueIndex ? "bg-yellow-300" : "bg-white/20"}`} />
               ))}
             </div>
           </div>
