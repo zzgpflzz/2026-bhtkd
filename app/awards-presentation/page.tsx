@@ -59,6 +59,7 @@ function PresentationContent() {
   const [clueIndex, setClueIndex] = useState(0);
   const soundtrack = useRef<AudioContext | null>(null);
   const revealFanfare = useRef<AudioBuffer | null>(null);
+  const [musicStatus, setMusicStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const playerHost = useRef<HTMLDivElement>(null);
   const hintPlayer = useRef<HintPlayer | null>(null);
   const revealFanfareRequest = useRef<Promise<AudioBuffer | null> | null>(null);
@@ -93,7 +94,7 @@ function PresentationContent() {
       playerHost.current.appendChild(mount);
       const handlePlayerError = () => {
         hintPlayer.current?.pauseVideo();
-        hintPlayer.current = null;
+        setMusicStatus("unavailable");
       };
       player = new browser.YT.Player(mount, {
         width: 240,
@@ -101,7 +102,10 @@ function PresentationContent() {
         videoId: HINT_VIDEO,
         playerVars: { playsinline: 1, origin: window.location.origin },
         events: {
-          onReady: ({ target }) => { hintPlayer.current = target; },
+          onReady: ({ target }) => {
+            hintPlayer.current = target;
+            setMusicStatus("ready");
+          },
           onError: handlePlayerError,
           onAutoplayBlocked: handlePlayerError,
         },
@@ -114,9 +118,14 @@ function PresentationContent() {
       const script = document.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.async = true;
+      script.addEventListener("error", () => setMusicStatus("unavailable"), { once: true });
       document.head.appendChild(script);
     }
+    const loadTimeout = setTimeout(() => {
+      if (!hintPlayer.current) setMusicStatus("unavailable");
+    }, 8000);
     return () => {
+      clearTimeout(loadTimeout);
       player?.destroy();
       hintPlayer.current = null;
       if (browser.onYouTubeIframeAPIReady === ready) browser.onYouTubeIframeAPIReady = previousReady;
@@ -187,6 +196,7 @@ function PresentationContent() {
       }
     }
     if (hintPlayer.current) {
+      setMusicStatus("ready");
       hintPlayer.current.setVolume(HINT_VOLUME);
       hintPlayer.current.loadVideoById(HINT_VIDEO);
     }
@@ -223,6 +233,11 @@ function PresentationContent() {
           <h1 className="text-5xl md:text-7xl font-black text-white text-center mb-16 drop-shadow-2xl animate-fade-in tracking-tight">
             백호태권도 시상식
           </h1>
+          {musicStatus !== "ready" && (
+            <p role="status" className="mb-4 text-center text-sm text-white">
+              {musicStatus === "loading" ? "유튜브 음악을 불러오는 중입니다." : "유튜브 음악을 재생할 수 없습니다. 음악 없이 시상식을 진행할 수 있어요."}
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-12 max-w-7xl">
             {awards.map((award, index) => {
               // 카드 색상 가져오기 및 변환
@@ -246,6 +261,7 @@ function PresentationContent() {
                 <button
                   key={award.id}
                   onClick={() => handleAwardClick(award)}
+                  disabled={musicStatus === "loading"}
                   className="award-card relative rounded-3xl p-12 shadow-2xl transition-all duration-300 cursor-pointer animate-slide-in flex items-center justify-center min-h-[280px]"
                   style={{
                     backgroundColor: cardColor,
