@@ -267,7 +267,7 @@ function PresentationContent() {
       {selectedAward && stage === "drumroll" && clue && (
         <div className="relative z-10 w-full max-w-4xl px-6 text-center" aria-live="polite">
           <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 px-6 py-16 shadow-2xl sm:py-24">
-            <div key={clue.label} className="motion-safe:animate-fade-in">
+            <div key={clue.label} className="clue-enter">
               <p className="mb-4 text-lg font-semibold text-yellow-200 sm:text-2xl">{clue.label}</p>
               <h2 className="break-keep text-4xl font-black text-white sm:text-7xl">{clue.value}</h2>
             </div>
@@ -355,6 +355,11 @@ function PresentationContent() {
           }
           100% {
             transform: scale(1) rotate(0deg);
+          }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .clue-enter {
+            animation: fade-in 650ms ease-out;
           }
         }
         .animate-fade-in {
