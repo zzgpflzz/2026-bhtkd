@@ -26,75 +26,6 @@ function getRevealDelay(clueCount: number) {
   return (clueCount - 1) * CLUE_DURATION_MS + FINAL_CLUE_DURATION_MS;
 }
 
-function playCeremonyScore(context: AudioContext, revealAfter: number) {
-  const start = context.currentTime;
-  const master = context.createGain();
-  master.gain.value = 0.55;
-  master.connect(context.destination);
-
-  function note(frequency: number, time: number, length: number, volume: number, type: OscillatorType) {
-    const tone = context.createOscillator();
-    const envelope = context.createGain();
-    tone.type = type;
-    tone.frequency.value = frequency;
-    envelope.gain.setValueAtTime(0.001, time);
-    envelope.gain.exponentialRampToValueAtTime(volume, time + Math.min(0.06, length / 4));
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + length);
-    tone.connect(envelope);
-    envelope.connect(master);
-    tone.start(time);
-    tone.stop(time + length);
-  }
-
-  const noise = context.createBuffer(1, Math.floor(context.sampleRate * 0.25), context.sampleRate);
-  const samples = noise.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-
-  function hit(time: number, frequency: number, length: number, level: number) {
-    const source = context.createBufferSource();
-    const filter = context.createBiquadFilter();
-    const envelope = context.createGain();
-    source.buffer = noise;
-    filter.type = "bandpass";
-    filter.frequency.value = frequency;
-    filter.Q.value = 0.65;
-    envelope.gain.setValueAtTime(level, time);
-    envelope.gain.exponentialRampToValueAtTime(0.001, time + length);
-    source.connect(filter);
-    filter.connect(envelope);
-    envelope.connect(master);
-    source.start(time);
-    source.stop(time + length);
-  }
-
-  const breakdown = revealAfter - 0.24;
-  for (let elapsed = 0, step = 0; elapsed < breakdown; step++) {
-    const progress = elapsed / breakdown;
-    const time = start + elapsed;
-    const beat = step % 16;
-    const fill = progress > 0.8;
-    const length = Math.min(0.15, breakdown - elapsed);
-
-    // Sixteenth-note hats, syncopated kicks, and an increasingly dense snare fill.
-    hit(time, 7800, Math.min(0.045, length), step % 2 === 0 ? 0.29 : 0.17);
-    if ([0, 3, 6, 8, 10, 14].includes(beat)) {
-      note(63, time, length, 0.64, "sine");
-      note(125, time, Math.min(0.065, length), 0.21, "triangle");
-    }
-    if (beat === 4 || beat === 12 || (fill && step % 2 === 1) || progress > 0.94) {
-      hit(time, 1950, Math.min(0.11, length), 0.56);
-      note(176, time, Math.min(0.08, length), 0.23, "triangle");
-    }
-    if (beat % 2 === 0) {
-      const frequencies = [146.83, 155.56, 130.81, 138.59];
-      const pitch = frequencies[Math.floor(step / 8) % frequencies.length];
-      note(pitch, time, Math.min(0.1, length), 0.19, "sawtooth");
-      if (fill) note(pitch * 3, time, Math.min(0.07, length), 0.13, "triangle");
-    }
-    elapsed += 60 / (150 + progress * 42) / 4;
-  }
-}
-
 const HINT_VIDEO = "pjd2ZG9UBkA";
 const HINT_VOLUME = 75;
 const FADE_DURATION_MS = 1600;
@@ -130,7 +61,6 @@ function PresentationContent() {
   const revealFanfare = useRef<AudioBuffer | null>(null);
   const playerHost = useRef<HTMLDivElement>(null);
   const hintPlayer = useRef<HintPlayer | null>(null);
-  const backupBeat = useRef<(() => void) | null>(null);
   const revealFanfareRequest = useRef<Promise<AudioBuffer | null> | null>(null);
 
   useEffect(() => {
@@ -161,10 +91,9 @@ function PresentationContent() {
       if (!browser.YT?.Player || !playerHost.current || player) return;
       const mount = document.createElement("div");
       playerHost.current.appendChild(mount);
-      const useBackup = () => {
+      const handlePlayerError = () => {
         hintPlayer.current?.pauseVideo();
         hintPlayer.current = null;
-        backupBeat.current?.();
       };
       player = new browser.YT.Player(mount, {
         width: 240,
@@ -173,8 +102,8 @@ function PresentationContent() {
         playerVars: { playsinline: 1, origin: window.location.origin },
         events: {
           onReady: ({ target }) => { hintPlayer.current = target; },
-          onError: useBackup,
-          onAutoplayBlocked: useBackup,
+          onError: handlePlayerError,
+          onAutoplayBlocked: handlePlayerError,
         },
       });
     };
@@ -213,7 +142,6 @@ function PresentationContent() {
     );
     const timer = setTimeout(() => {
       hintPlayer.current?.pauseVideo();
-      backupBeat.current = null;
       setStage("reveal");
       const context = soundtrack.current;
       const buffer = revealFanfare.current;
@@ -235,7 +163,6 @@ function PresentationContent() {
 
   function handleAwardClick(award: Award) {
     stopSoundtrack();
-    const deadline = performance.now() + getRevealDelay(getClues(award).length);
     if (typeof AudioContext !== "undefined") {
       try {
         const context = new AudioContext();
@@ -254,11 +181,6 @@ function PresentationContent() {
         void revealFanfareRequest.current.then((buffer) => {
           if (buffer) revealFanfare.current = buffer;
         });
-        backupBeat.current = () => {
-          backupBeat.current = null;
-          const remaining = (deadline - performance.now()) / 1000;
-          if (remaining > 0.5 && soundtrack.current === context) playCeremonyScore(context, remaining);
-        };
       } catch (error) {
         stopSoundtrack();
         console.warn("시상식 음악을 재생하지 못했습니다.", error);
@@ -267,8 +189,6 @@ function PresentationContent() {
     if (hintPlayer.current) {
       hintPlayer.current.setVolume(HINT_VOLUME);
       hintPlayer.current.loadVideoById(HINT_VIDEO);
-    } else {
-      backupBeat.current?.();
     }
     setClueIndex(0);
     setStage("drumroll");
@@ -276,7 +196,6 @@ function PresentationContent() {
   }
 
   function stopSoundtrack() {
-    backupBeat.current = null;
     const context = soundtrack.current;
     soundtrack.current = null;
     if (context) void context.close().catch(() => {});
