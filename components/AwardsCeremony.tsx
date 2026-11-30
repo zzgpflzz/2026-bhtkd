@@ -3,16 +3,20 @@
 import { useState, useEffect } from "react";
 import { Plus, Edit2, Trash2, Play } from "lucide-react";
 
-const AWARD_GENDERS = ["남", "여"] as const;
-const AWARD_BELTS = ["유급자", "유품자", "1품 유품자", "2품 유품자", "3품 유품자"] as const;
+const HINT_FIELDS = [
+  { label: "첫 번째 힌트", example: "예) 성실상" },
+  { label: "두 번째 힌트", example: "예) 여자 또는 매일 먼저 인사하는 친구" },
+  { label: "세 번째 힌트", example: "예) 2품 유품자" },
+];
 
 export interface Award {
   id: string;
   name: string;
   studentName: string;
   color: string;
-  gender?: (typeof AWARD_GENDERS)[number] | "";
-  belt?: (typeof AWARD_BELTS)[number] | "";
+  hints?: string[];
+  gender?: string;
+  belt?: string;
 }
 
 const CARD_COLORS = [
@@ -179,8 +183,11 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
   const [name, setName] = useState(award?.name || "");
   const [studentName, setStudentName] = useState(award?.studentName || "");
 
-  const [gender, setGender] = useState<NonNullable<Award["gender"]>>(award?.gender ?? "");
-  const [belt, setBelt] = useState<NonNullable<Award["belt"]>>(award?.belt ?? "");
+  const [hints, setHints] = useState(() => award?.hints ?? [
+    award?.name ?? "",
+    award?.gender ?? "",
+    award?.belt ?? "",
+  ]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -188,12 +195,12 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
       alert("상 이름과 수상자 이름을 모두 입력해주세요.");
       return;
     }
-    onSave({ name: name.trim(), studentName: studentName.trim(), gender, belt });
+    onSave({ name: name.trim(), studentName: studentName.trim(), hints: hints.map((hint) => hint.trim()) });
   }
 
   return (
     <div className="fixed inset-0 bg-ink/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white w-full max-w-md p-6 shadow-xl">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto bg-white p-6 shadow-xl">
         <h2 className="text-xl font-semibold text-ink mb-4">
           {award ? "상 수정" : "상 추가"}
         </h2>
@@ -219,24 +226,27 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
               className="form-input w-full"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm text-muted">
-              성별
-              <select className="form-input mt-1 w-full" value={gender}
-                onChange={(e) => setGender(e.target.value as typeof gender)}>
-                <option value="">선택 안 함</option>
-                {AWARD_GENDERS.map((value) => <option key={value}>{value}</option>)}
-              </select>
-            </label>
-            <label className="block text-sm text-muted">
-              유급·유품 구분
-              <select className="form-input mt-1 w-full" value={belt}
-                onChange={(e) => setBelt(e.target.value as typeof belt)}>
-                <option value="">선택 안 함</option>
-                {AWARD_BELTS.map((value) => <option key={value}>{value}</option>)}
-              </select>
-            </label>
-          </div>
+          <fieldset className="space-y-3 border-t border-line pt-3">
+            <legend className="pr-2 text-sm font-medium text-ink">공개 전 힌트</legend>
+            <p className="text-xs text-muted">입력한 문구가 순서대로 표시돼요. 비워 둔 칸은 건너뛰고, 전부 비우면 상 이름만 표시돼요.</p>
+            {HINT_FIELDS.map(({ label, example }, index) => (
+              <label key={label} className="block text-sm text-muted">
+                {label}
+                <input
+                  type="text"
+                  value={hints[index] ?? ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setHints((previous) => HINT_FIELDS.map((_, position) =>
+                      position === index ? value : previous[position] ?? "",
+                    ));
+                  }}
+                  placeholder={example}
+                  className="form-input mt-1 w-full"
+                />
+              </label>
+            ))}
+          </fieldset>
           <div className="flex gap-3 pt-4">
             <button
               type="button"
