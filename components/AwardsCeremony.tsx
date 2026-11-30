@@ -3,11 +3,16 @@
 import { useState, useEffect } from "react";
 import { Plus, Edit2, Trash2, Play, Music } from "lucide-react";
 
-interface Award {
+const AWARD_GENDERS = ["남", "여"] as const;
+const AWARD_BELTS = ["유급자", "유품자", "1품 유품자", "2품 유품자", "3품 유품자"] as const;
+
+export interface Award {
   id: string;
   name: string;
   studentName: string;
   color: string;
+  gender?: (typeof AWARD_GENDERS)[number] | "";
+  belt?: (typeof AWARD_BELTS)[number] | "";
 }
 
 const CARD_COLORS = [
@@ -57,8 +62,10 @@ export default function AwardsCeremony() {
     setShowAddModal(false);
   }
 
-  function handleUpdateAward(award: Award) {
-    saveAwards(awards.map((a) => (a.id === award.id ? award : a)));
+  function handleUpdateAward(details: Omit<Award, "id" | "color">) {
+    const award = editingAward;
+    if (!award) return;
+    saveAwards(awards.map((a) => (a.id === award.id ? { ...a, ...details } : a)));
     setEditingAward(null);
   }
 
@@ -197,7 +204,7 @@ export default function AwardsCeremony() {
 
 interface AwardModalProps {
   award?: Award | null;
-  onSave: (award: any) => void;
+  onSave: (award: Omit<Award, "id" | "color">) => void;
   onClose: () => void;
 }
 
@@ -205,17 +212,16 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
   const [name, setName] = useState(award?.name || "");
   const [studentName, setStudentName] = useState(award?.studentName || "");
 
+  const [gender, setGender] = useState<NonNullable<Award["gender"]>>(award?.gender ?? "");
+  const [belt, setBelt] = useState<NonNullable<Award["belt"]>>(award?.belt ?? "");
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !studentName.trim()) {
       alert("상 이름과 수상자 이름을 모두 입력해주세요.");
       return;
     }
-    if (award) {
-      onSave({ ...award, name, studentName });
-    } else {
-      onSave({ name, studentName });
-    }
+    onSave({ name: name.trim(), studentName: studentName.trim(), gender, belt });
   }
 
   return (
@@ -245,6 +251,24 @@ function AwardModal({ award, onSave, onClose }: AwardModalProps) {
               placeholder="예) 김태권"
               className="form-input w-full"
             />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm text-muted">
+              성별
+              <select className="form-input mt-1 w-full" value={gender}
+                onChange={(e) => setGender(e.target.value as typeof gender)}>
+                <option value="">선택 안 함</option>
+                {AWARD_GENDERS.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm text-muted">
+              유급·유품 구분
+              <select className="form-input mt-1 w-full" value={belt}
+                onChange={(e) => setBelt(e.target.value as typeof belt)}>
+                <option value="">선택 안 함</option>
+                {AWARD_BELTS.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </label>
           </div>
           <div className="flex gap-3 pt-4">
             <button
