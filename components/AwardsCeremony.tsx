@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Plus, Edit2, Trash2, Play, Music } from "lucide-react";
+import { Plus, Edit2, Trash2, Play } from "lucide-react";
 
 const AWARD_GENDERS = ["남", "여"] as const;
 const AWARD_BELTS = ["유급자", "유품자", "1품 유품자", "2품 유품자", "3품 유품자"] as const;
@@ -28,7 +28,6 @@ export default function AwardsCeremony() {
   const [awards, setAwards] = useState<Award[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingAward, setEditingAward] = useState<Award | null>(null);
-  const [bgmUrl, setBgmUrl] = useState("");
 
   useEffect(() => {
     // Load from localStorage
@@ -36,20 +35,11 @@ export default function AwardsCeremony() {
     if (saved) {
       setAwards(JSON.parse(saved));
     }
-    const savedBgm = localStorage.getItem("awardsBgm");
-    if (savedBgm) {
-      setBgmUrl(savedBgm);
-    }
   }, []);
 
   function saveAwards(newAwards: Award[]) {
     setAwards(newAwards);
     localStorage.setItem("awards", JSON.stringify(newAwards));
-  }
-
-  function saveBgm(url: string) {
-    setBgmUrl(url);
-    localStorage.setItem("awardsBgm", url);
   }
 
   function handleAddAward(award: Omit<Award, "id" | "color">) {
@@ -78,7 +68,6 @@ export default function AwardsCeremony() {
   function handleOpenCeremonyPage() {
     // URL에 노출되지 않도록 localStorage를 통해 데이터 전달
     localStorage.setItem("ceremonyAwards", JSON.stringify(awards));
-    localStorage.setItem("ceremonyBgm", bgmUrl);
     const presentationUrl = `/awards-presentation`;
     window.open(presentationUrl, "_blank", "fullscreen=yes,width=1920,height=1080");
   }
@@ -89,28 +78,6 @@ export default function AwardsCeremony() {
         <h1 className="text-2xl font-semibold text-ink mb-2">시상식</h1>
         <p className="text-sm text-muted">
           상과 수상자를 등록하고 프레젠테이션을 진행하세요.
-        </p>
-      </div>
-
-      {/* BGM 설정 */}
-      <div className="mb-6 p-4 border border-line bg-gray-50">
-        <div className="flex items-center gap-2 mb-2">
-          <Music size={18} className="text-muted" />
-          <label className="text-sm font-medium text-ink">배경음악 (YouTube URL)</label>
-        </div>
-        <input
-          type="text"
-          value={bgmUrl}
-          onChange={(e) => saveBgm(e.target.value)}
-          placeholder="https://www.youtube.com/watch?v=..."
-          className="form-input w-full"
-        />
-        <p className="text-xs text-muted mt-1">
-          YouTube 동영상 URL을 입력하면 프레젠테이션에서 배경음악으로 재생됩니다.
-        </p>
-        <p className="text-xs text-orange-600 mt-1">
-          ⚠️ 일부 YouTube 비디오는 저작권 제한으로 외부 사이트에서 재생되지 않을 수 있습니다.
-          재생되지 않을 경우 다른 비디오를 선택해주세요.
         </p>
       </div>
 
