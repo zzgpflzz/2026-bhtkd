@@ -1,513 +1,444 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DollarSign, Plus, Edit3, Trash2, Save, X, Search, CheckCircle, AlertCircle } from "lucide-react";
-import {
-  loadTuitionPayments,
-  upsertTuitionPayment,
-  deleteTuitionPayment,
-  newTuitionPaymentTemplate,
-  loadStudents,
-  calculateDelayDays,
-} from "../lib/storage";
-import type { TuitionPayment, Student } from "../lib/types";
+import type { FormEvent, ReactNode } from "react";
+import type { Student } from "../lib/types";
 
-function getSchoolGrade(birthDate: string): { label: string; order: number } {
-  if (!birthDate) return { label: "알 수 없음", order: 99 };
+const API = "/api/tuition-private";
+const METHODS = ["현금", "은행", "카드"] as const;
+const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
+const PROFILE = { joinedOn: "", guardianName: "", guardianPhone: "", address: "", memo: "", fee: "", dueDay: "" };
+type Profile = typeof PROFILE;
+type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string };
+type TuitionData = {
+  profiles: Record<string, Pick<Profile, "fee" | "dueDay">>;
+  payments: Record<string, Payment>;
+  previous: Record<string, { paid: boolean; fee?: number; dueDate?: string; paidOn?: string }>;
+};
 
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = today.getMonth() + 1;
-
-  const schoolYear = month >= 3 ? year : year - 1;
-  const birthYear = parseInt(birthDate.slice(0, 4), 10);
-
-  if (isNaN(birthYear)) return { label: "알 수 없음", order: 99 };
-
-  const grade = schoolYear - birthYear - 6;
-
-  if (grade < 1) return { label: "유치부", order: 0 };
-  if (grade >= 7) return { label: "중등부", order: 7 };
-  return { label: `초${grade}`, order: grade };
+function useProtectedData<T>(query: string) {
+  const [result, setResult] = useState<{ query: string; data: T } | null>(null);
+  const [status, setStatus] = useState("loading");
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus("loading");
+    fetch(API + query, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          setStatus(response.status === 401 ? "locked" : response.status === 503 ? "setup" : "error");
+          return;
+        }
+        const data = await response.json() as T;
+        if (!controller.signal.aborted) {
+          setResult({ query, data });
+          setStatus("ready");
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setStatus("error"); });
+    return () => controller.abort();
+  }, [query, version]);
+  return {
+    data: result?.query === query && status === "ready" ? result.data : null,
+    status,
+    refresh: () => setVersion((value) => value + 1),
+    replace: (data: T) => setResult({ query, data }),
+  };
 }
 
-export default function TuitionManagement() {
-  const [payments, setPayments] = useState<TuitionPayment[]>([]);
-  const [students, setStudents] = useState<Student[]>([]);
-  const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState(() => {
-    const today = new Date();
-    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-  });
-  const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "unpaid" | "delayed">("all");
-  const [editingPayment, setEditingPayment] = useState<TuitionPayment | null>(null);
-  const [loading, setLoading] = useState(true);
+function PrivateSection({ status, refresh, children }: { status: string; refresh: () => void; children: ReactNode }) {
+  const [password, setPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  async function loadData() {
-    setLoading(true);
+  async function unlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
     try {
-      const [paymentList, studentList] = await Promise.all([
-        loadTuitionPayments(true),
-        loadStudents(),
-      ]);
-      setPayments(paymentList || []);
-      setStudents(studentList || []);
+      const response = await fetch(API, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }),
+      });
+      if (response.status === 429) throw new Error("비밀번호를 여러 번 틀렸어요. 잠시 후 다시 시도해 주세요.");
+      if (!response.ok) throw new Error("비밀번호를 확인해 주세요.");
+      setPassword("");
+      refresh();
     } catch (error) {
-      console.error("데이터 로딩 실패:", error);
-      alert("데이터를 불러오는데 실패했습니다.");
+      setError(error instanceof Error ? error.message : "인증하지 못했어요.");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
-  const handleSave = async (payment: TuitionPayment) => {
-    try {
-      await upsertTuitionPayment(payment);
-      await loadData();
-      setEditingPayment(null);
-      alert("교육비 정보가 저장되었습니다.");
-    } catch (error) {
-      console.error("저장 실패:", error);
-      alert("저장에 실패했습니다.");
-    }
-  };
+  if (status === "locked") return (
+    <form onSubmit={unlock} className="max-w-sm space-y-3">
+      <label className="block text-sm text-ink-soft">
+        원비 관리 비밀번호
+        <input type="password" required value={password} autoComplete="current-password"
+          onChange={(event) => setPassword(event.target.value)} className="form-input mt-1 w-full" />
+      </label>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <button disabled={saving} className="rounded bg-ink px-4 py-2 text-sm text-paper">잠금 해제</button>
+    </form>
+  );
+  if (status === "setup") return <p role="status" className="text-sm text-muted">원비 관리 비밀번호 설정이 필요해요.</p>;
+  if (status === "error") return <button type="button" onClick={refresh} className="text-sm underline">불러오지 못했어요. 다시 시도</button>;
+  if (status === "loading") return <p role="status" className="text-sm text-muted">불러오는 중이에요.</p>;
+  return children;
+}
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("이 교육비 기록을 삭제하시겠습니까?")) return;
-    try {
-      await deleteTuitionPayment(id);
-      await loadData();
-      alert("삭제되었습니다.");
-    } catch (error) {
-      console.error("삭제 실패:", error);
-      alert("삭제에 실패했습니다.");
-    }
-  };
-
-  const handleTogglePaid = async (payment: TuitionPayment) => {
-    const updated = {
-      ...payment,
-      isPaid: !payment.isPaid,
-      paidDate: !payment.isPaid ? new Date().toISOString().split("T")[0] : undefined,
-      updatedAt: new Date().toISOString(),
-    };
-    try {
-      await upsertTuitionPayment(updated);
-      await loadData();
-    } catch (error) {
-      console.error("업데이트 실패:", error);
-      alert("업데이트에 실패했습니다.");
-    }
-  };
-
-  const filtered = payments
-    .filter((p) => {
-      if (p.month !== monthFilter) return false;
-
-      const searchMatch = p.studentName
-        .toLowerCase()
-        .includes(search.toLowerCase().trim());
-
-      if (statusFilter === "paid") return searchMatch && p.isPaid;
-      if (statusFilter === "unpaid") return searchMatch && !p.isPaid;
-      if (statusFilter === "delayed") {
-        const delay = calculateDelayDays(p.dueDate, p.isPaid, p.paidDate);
-        return searchMatch && delay > 0;
-      }
-      return searchMatch;
-    })
-    .sort((a, b) => {
-      // 미납 우선, 그 다음 지연일수 순
-      const aDelay = calculateDelayDays(a.dueDate, a.isPaid, a.paidDate);
-      const bDelay = calculateDelayDays(b.dueDate, b.isPaid, b.paidDate);
-      if (!a.isPaid && b.isPaid) return -1;
-      if (a.isPaid && !b.isPaid) return 1;
-      if (aDelay !== bDelay) return bDelay - aDelay;
-      return a.studentName.localeCompare(b.studentName);
-    });
-
-  // 통계
-  const stats = {
-    total: filtered.length,
-    paid: filtered.filter((p) => p.isPaid).length,
-    unpaid: filtered.filter((p) => !p.isPaid).length,
-    delayed: filtered.filter((p) => calculateDelayDays(p.dueDate, p.isPaid, p.paidDate) > 0).length,
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-muted">데이터를 불러오는 중...</div>
-      </div>
-    );
-  }
-
+export function PrivateStudentProfile({ studentId }: { studentId: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-ink mb-2">교육비 관리</h1>
-        <p className="text-sm text-muted">
-          학생별 교육비 납부 현황을 관리합니다.
-        </p>
+    <section className="rounded-xl border border-line bg-paper p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold text-ink">학생 추가 정보</h3>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded border border-line px-3 py-1.5 text-sm">
+          {open ? "닫기" : "보기·수정"}
+        </button>
       </div>
+      {open && <ProfileEditor studentId={studentId} />}
+    </section>
+  );
+}
 
-      {/* 통계 */}
-      <div className="grid grid-cols-4 gap-4 mb-4">
-        <div className="border border-line p-4 bg-white">
-          <div className="text-xs text-muted mb-1">총 학생</div>
-          <div className="text-2xl font-semibold text-ink">{stats.total}</div>
-        </div>
-        <div className="border border-line p-4 bg-green-50">
-          <div className="text-xs text-green-700 mb-1">납부 완료</div>
-          <div className="text-2xl font-semibold text-green-700">{stats.paid}</div>
-        </div>
-        <div className="border border-line p-4 bg-gray-50">
-          <div className="text-xs text-gray-700 mb-1">미납</div>
-          <div className="text-2xl font-semibold text-gray-700">{stats.unpaid}</div>
-        </div>
-        <div className="border border-line p-4 bg-red-50">
-          <div className="text-xs text-red-700 mb-1">지연</div>
-          <div className="text-2xl font-semibold text-red-700">{stats.delayed}</div>
-        </div>
-      </div>
-
-      {/* 필터 */}
-      <div className="mb-4 space-y-3">
-        <div className="flex items-center gap-3">
-          <label className="text-sm text-muted">대상 월:</label>
-          <input
-            type="month"
-            value={monthFilter}
-            onChange={(e) => setMonthFilter(e.target.value)}
-            className="form-input text-sm py-1.5"
-          />
-          <div className="flex gap-2 ml-auto">
-            <button
-              onClick={() => setStatusFilter("all")}
-              className={`text-xs px-3 py-1.5 border transition ${statusFilter === "all" ? "bg-ink text-paper border-ink" : "border-line text-muted hover:border-ink hover:text-ink"}`}
-            >
-              전체
-            </button>
-            <button
-              onClick={() => setStatusFilter("paid")}
-              className={`text-xs px-3 py-1.5 border transition ${statusFilter === "paid" ? "bg-ink text-paper border-ink" : "border-line text-muted hover:border-ink hover:text-ink"}`}
-            >
-              납부완료
-            </button>
-            <button
-              onClick={() => setStatusFilter("unpaid")}
-              className={`text-xs px-3 py-1.5 border transition ${statusFilter === "unpaid" ? "bg-ink text-paper border-ink" : "border-line text-muted hover:border-ink hover:text-ink"}`}
-            >
-              미납
-            </button>
-            <button
-              onClick={() => setStatusFilter("delayed")}
-              className={`text-xs px-3 py-1.5 border transition ${statusFilter === "delayed" ? "bg-ink text-paper border-ink" : "border-line text-muted hover:border-ink hover:text-ink"}`}
-            >
-              지연
-            </button>
-          </div>
-        </div>
-        <div className="border border-line">
-          <div className="flex items-center gap-2 px-4 py-3">
-            <Search size={16} className="text-muted" strokeWidth={1.5} />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="학생 이름으로 검색"
-              className="flex-1 bg-transparent outline-none text-sm placeholder:text-muted"
-            />
-          </div>
-        </div>
-        {students.length > 0 && (
-          <select
-            onChange={(e) => {
-              const student = students.find((s) => s.id === e.target.value);
-              if (student) {
-                setEditingPayment(newTuitionPaymentTemplate(student.id, student.name));
-                e.target.value = "";
-              }
-            }}
-            className="form-input text-sm py-2"
-            defaultValue=""
-          >
-            <option value="" disabled>
-              학생 선택하여 교육비 추가
-            </option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({getSchoolGrade(s.birthDate).label})
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-
-      {/* 교육비 목록 */}
-      {filtered.length === 0 ? (
-        <div className="border border-line p-8 text-center text-muted text-sm">
-          {monthFilter}월 교육비 기록이 없습니다.
-        </div>
-      ) : (
-        <div className="border border-line">
-          <div className="max-h-[calc(100vh-500px)] overflow-y-auto">
-            {filtered.map((payment) => {
-              const delayDays = calculateDelayDays(payment.dueDate, payment.isPaid, payment.paidDate);
-              return (
-                <div
-                  key={payment.id}
-                  className={`p-4 border-b border-line last:border-b-0 transition ${
-                    !payment.isPaid && delayDays > 0
-                      ? "bg-red-50"
-                      : payment.isPaid
-                        ? "bg-green-50/30"
-                        : "hover:bg-line-soft"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-4 flex-1">
-                      <button
-                        onClick={() => handleTogglePaid(payment)}
-                        className="shrink-0"
-                      >
-                        {payment.isPaid ? (
-                          <CheckCircle size={24} className="text-green-600" />
-                        ) : (
-                          <AlertCircle size={24} className="text-gray-400" />
-                        )}
-                      </button>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-1">
-                          <span className="font-semibold text-ink">
-                            {payment.studentName}
-                          </span>
-                          <span className="text-xs text-muted">
-                            납부기한: {payment.dueDate}
-                          </span>
-                          {payment.isPaid && payment.paidDate && (
-                            <span className="text-xs text-green-700">
-                              납부일: {payment.paidDate}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 text-sm">
-                          <span className="text-ink">
-                            {payment.amount.toLocaleString()}원
-                          </span>
-                          {delayDays > 0 && (
-                            <span className="text-xs px-2 py-0.5 bg-red-200 text-red-800 font-semibold">
-                              D+{delayDays}일 지연
-                            </span>
-                          )}
-                          {payment.isPaid && delayDays === 0 && (
-                            <span className="text-xs px-2 py-0.5 bg-green-200 text-green-800">
-                              정상 납부
-                            </span>
-                          )}
-                        </div>
-                        {payment.note && (
-                          <div className="text-xs text-muted mt-1">
-                            메모: {payment.note}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => setEditingPayment({ ...payment })}
-                        className="text-xs px-2 py-1 border border-line text-ink-soft hover:border-ink hover:text-ink transition"
-                      >
-                        <Edit3 size={11} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(payment.id)}
-                        className="text-xs px-2 py-1 border border-line text-muted hover:border-point hover:text-point transition"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 수정/등록 모달 */}
-      {editingPayment && (
-        <TuitionEditModal
-          payment={editingPayment}
-          onClose={() => setEditingPayment(null)}
-          onSave={handleSave}
-        />
-      )}
+function ProfileEditor({ studentId }: { studentId: string }) {
+  const server = useProtectedData<{ profile: Profile | null }>("?student=" + encodeURIComponent(studentId));
+  return (
+    <div className="mt-4">
+      <PrivateSection status={server.status} refresh={server.refresh}>
+        {server.data && <ProfileFields studentId={studentId} initial={server.data.profile ?? PROFILE} refresh={server.refresh} />}
+      </PrivateSection>
     </div>
   );
 }
 
-function TuitionEditModal({
-  payment,
-  onClose,
-  onSave,
-}: {
-  payment: TuitionPayment;
-  onClose: () => void;
-  onSave: (p: TuitionPayment) => Promise<void>;
-}) {
-  const [form, setForm] = useState<TuitionPayment>(payment);
-  const [saving, setSaving] = useState(false);
+function ProfileFields({ studentId, initial, refresh }: { studentId: string; initial: Profile; refresh: () => void }) {
+  const [form, setForm] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const fields = [
+    { key: "joinedOn", label: "입관 날짜", type: "date" },
+    { key: "guardianName", label: "보호자 이름", type: "text", maxLength: 100 },
+    { key: "guardianPhone", label: "보호자 전화번호", type: "tel", maxLength: 50 },
+    { key: "address", label: "주소", type: "text", maxLength: 500 },
+    { key: "fee", label: "월 수강료 (원)", type: "number", min: 0, max: 999999999 },
+    { key: "dueDay", label: "매월 납부일 (일)", type: "number", min: 1, max: 31 },
+  ] as const;
 
-  const update = <K extends keyof TuitionPayment>(
-    key: K,
-    value: TuitionPayment[K],
-  ) => setForm((p) => ({ ...p, [key]: value }));
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (form.amount <= 0) {
-      alert("금액을 입력해주세요.");
-      return;
-    }
-    setSaving(true);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
     try {
-      await onSave({ ...form, updatedAt: new Date().toISOString() });
-    } catch (error) {
-      console.error("저장 실패:", error);
+      const response = await fetch(API, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "profile", studentId, profile: form }),
+      });
+      if (response.status === 401) return refresh();
+      if (!response.ok) throw new Error("저장하지 못했어요.");
+      setMessage("학생 추가 정보를 저장했어요.");
+    } catch {
+      setMessage("저장하지 못했어요. 입력값을 확인한 뒤 다시 시도해 주세요.");
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
-  };
+  }
 
   return (
-    <div className="fixed inset-0 bg-ink/40 z-50 flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="bg-paper border border-line max-w-lg w-full p-6"
-      >
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-2">
-            <DollarSign size={20} className="text-ink" />
-            <h3 className="text-lg font-semibold text-ink">
-              {form.studentName} - 교육비 정보
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 hover:bg-line-soft"
-          >
-            <X size={18} />
-          </button>
-        </div>
+    <form onSubmit={save} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {fields.map(({ key, label, ...attributes }) => (
+          <label key={key} className="text-sm text-ink-soft">
+            {label}
+            <input {...attributes} value={form[key]} className="form-input mt-1 w-full"
+              onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
+          </label>
+        ))}
+      </div>
+      <label className="block text-sm text-ink-soft">
+        메모 사항
+        <textarea rows={3} maxLength={3000} value={form.memo} className="form-input mt-1 w-full"
+          onChange={(event) => setForm({ ...form, memo: event.target.value })} />
+      </label>
+      <div className="flex items-center justify-end gap-3">
+        {message && <span role="status" className="text-sm text-muted">{message}</span>}
+        <button disabled={busy} className="rounded bg-ink px-4 py-2 text-sm text-paper">저장</button>
+      </div>
+    </form>
+  );
+}
 
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs text-ink-soft mb-1.5">
-              대상 월
-            </label>
-            <input
-              type="month"
-              value={form.month}
-              onChange={(e) => update("month", e.target.value)}
-              className="form-input"
-            />
-          </div>
+function PasswordSettings({ refresh }: { refresh: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
-          <div>
-            <label className="block text-xs text-ink-soft mb-1.5">
-              납부 기한
-            </label>
-            <input
-              type="date"
-              value={form.dueDate}
-              onChange={(e) => update("dueDate", e.target.value)}
-              className="form-input"
-            />
-          </div>
+  function close() {
+    setOpen(false);
+    setCurrent("");
+    setNext("");
+    setConfirmation("");
+    setMessage("");
+  }
 
-          <div>
-            <label className="block text-xs text-ink-soft mb-1.5">
-              금액 (원)
-            </label>
-            <input
-              type="number"
-              value={form.amount}
-              onChange={(e) => update("amount", parseInt(e.target.value) || 0)}
-              className="form-input"
-              placeholder="예) 150000"
-              min="0"
-              step="1000"
-            />
-          </div>
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage("");
+    if (next !== confirmation) return setMessage("새 비밀번호 확인이 일치하지 않아요.");
+    if (next === current || next.trim() !== next) return setMessage("현재와 다른 비밀번호를 앞뒤 공백 없이 입력해 주세요.");
+    setBusy(true);
+    try {
+      const response = await fetch(API, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "change_password", password: current, newPassword: next }),
+      });
+      if (!response.ok) {
+        const { error } = await response.json();
+        if (error === "login_required") return refresh();
+        if (error === "locked") return setMessage("시도 횟수가 너무 많아요. 잠시 후 다시 시도해 주세요.");
+        if (error === "invalid_password") return setMessage("현재 비밀번호가 맞지 않아요.");
+        throw new Error("Password change failed");
+      }
+      close();
+      setMessage("비밀번호를 변경했어요. 다른 기기에서는 새 비밀번호로 다시 인증해 주세요.");
+    } catch {
+      setMessage("비밀번호를 변경하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
-          <div>
-            <label className="inline-flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={form.isPaid}
-                onChange={(e) => {
-                  update("isPaid", e.target.checked);
-                  if (e.target.checked && !form.paidDate) {
-                    update("paidDate", new Date().toISOString().split("T")[0]);
-                  }
-                }}
-                className="w-4 h-4 accent-[#FF0044]"
-              />
-              <span className="text-sm text-ink-soft">납부 완료</span>
-            </label>
-          </div>
-
-          {form.isPaid && (
-            <div>
-              <label className="block text-xs text-ink-soft mb-1.5">
-                납부 날짜
-              </label>
-              <input
-                type="date"
-                value={form.paidDate || ""}
-                onChange={(e) => update("paidDate", e.target.value)}
-                className="form-input"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs text-ink-soft mb-1.5">
-              메모 (선택)
-            </label>
-            <textarea
-              value={form.note || ""}
-              onChange={(e) => update("note", e.target.value)}
-              rows={3}
-              className="form-input"
-              placeholder="특이사항이나 메모를 입력하세요."
-            />
-          </div>
-        </div>
-
-        <div className="flex gap-2 justify-end mt-6">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="px-4 py-2.5 border border-line text-ink-soft hover:border-ink hover:text-ink disabled:opacity-50"
-          >
-            취소
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-5 py-2.5 bg-ink hover:bg-ink/85 text-paper font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
-          >
-            <Save size={16} /> {saving ? "저장 중..." : "저장하기"}
-          </button>
-        </div>
-      </form>
+  return (
+    <div className="space-y-2">
+      <button type="button" aria-expanded={open} disabled={busy} onClick={() => {
+        if (open) close();
+        else { setMessage(""); setOpen(true); }
+      }} className="rounded border border-line px-3 py-2 text-sm text-ink">
+        {open ? "닫기" : "비밀번호 변경"}
+      </button>
+      {open && (
+        <form onSubmit={changePassword} className="max-w-md space-y-3 rounded-xl border border-line bg-paper p-4">
+          <label className="block text-sm text-ink-soft">
+            현재 비밀번호
+            <input type="password" required autoComplete="current-password" value={current}
+              onChange={(event) => setCurrent(event.target.value)} className="form-input mt-1 w-full" />
+          </label>
+          <label className="block text-sm text-ink-soft">
+            새 비밀번호 (8자 이상)
+            <input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={next}
+              onChange={(event) => setNext(event.target.value)} className="form-input mt-1 w-full" />
+          </label>
+          <label className="block text-sm text-ink-soft">
+            새 비밀번호 확인
+            <input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)} className="form-input mt-1 w-full" />
+          </label>
+          <button disabled={busy} className="rounded bg-ink px-4 py-2 text-sm text-paper">새 비밀번호 저장</button>
+        </form>
+      )}
+      {message && <p role="status" className="text-sm text-ink-soft">{message}</p>}
     </div>
+  );
+}
+
+function todayInSeoul() {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts();
+  return ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)?.value).join("-");
+}
+
+function formatDueDate(month: string, dueDay: string | undefined, fallback: string | undefined) {
+  if (!dueDay) return fallback ?? "미등록";
+  const [year, n] = month.split("-").map(Number);
+  const lastDay = new Date(year, n, 0).getDate();
+  return month + "-" + String(Math.min(Number(dueDay), lastDay)).padStart(2, "0");
+}
+
+type SortColumn = "name" | "dueDate" | "paidOn";
+type PaymentFilter = "all" | "unpaid" | "paid";
+
+export default function TuitionManagement({ students }: { students: Student[] }) {
+  const [month, setMonth] = useState(() => todayInSeoul().slice(0, 7));
+  const [sort, setSort] = useState<{ column: SortColumn; descending: boolean }>({ column: "name", descending: false });
+  const [filter, setFilter] = useState<PaymentFilter>("all");
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const server = useProtectedData<TuitionData>("?month=" + encodeURIComponent(month));
+  const data = server.data;
+
+  const rows = data ? students.map((student) => {
+    const profile = data.profiles[student.id];
+    const previous = data.previous[student.id];
+    const payment = data.payments[student.id];
+    const paid = payment?.paid ?? previous?.paid ?? false;
+    return {
+      id: student.id,
+      name: student.name,
+      dueDate: formatDueDate(month, profile?.dueDay, previous?.dueDate),
+      amount: profile?.fee ? Number(profile.fee) : previous?.fee,
+      paid,
+      paidOn: paid ? payment?.paidOn ?? previous?.paidOn ?? "" : "",
+      method: payment?.method ?? "",
+    };
+  }) : [];
+  const paidCount = rows.filter((row) => row.paid).length;
+  const visible = rows.filter((row) =>
+    (filter === "all" || row.paid === (filter === "paid"))
+    && row.name.toLocaleLowerCase("ko").includes(search.trim().toLocaleLowerCase("ko")),
+  ).sort((a, b) => {
+    const left = a[sort.column];
+    const right = b[sort.column];
+    if (sort.column !== "name") {
+      const leftMissing = !left || left === "미등록";
+      const rightMissing = !right || right === "미등록";
+      if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+    }
+    const order = left.localeCompare(right, "ko");
+    return order * (sort.descending ? -1 : 1) || a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id);
+  });
+
+  const monthlyTotal = rows.reduce((total, row) => total + (row.amount ?? 0), 0);
+  const visibleTotal = visible.reduce((total, row) => total + (row.amount ?? 0), 0);
+  const hasFilter = filter !== "all" || search.trim() !== "";
+
+  async function update(studentId: string, value: Payment) {
+    if (!data || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(API, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "payment", studentId, month, ...value }),
+      });
+      if (response.status === 401) return server.refresh();
+      if (!response.ok) throw new Error("Save failed");
+      const { payment } = await response.json();
+      server.replace({ ...data, payments: { ...data.payments, [studentId]: payment } });
+    } catch {
+      setError("결제 내역을 저장하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function sortHeader(label: string, column: SortColumn) {
+    const active = sort.column === column;
+    return (
+      <th scope="col" aria-sort={active ? sort.descending ? "descending" : "ascending" : "none"}
+        className="border-r border-line bg-line-soft px-3 py-2.5">
+        <button type="button" className="inline-flex items-center gap-1"
+          onClick={() => setSort({ column, descending: active && !sort.descending })}>
+          {label}<span aria-hidden="true" className="text-xs text-muted">{active ? sort.descending ? "↓" : "↑" : "↕"}</span>
+        </button>
+      </th>
+    );
+  }
+
+  return (
+    <section className="mx-auto max-w-7xl space-y-4">
+      <h1 className="text-2xl font-semibold text-ink">원비 관리</h1>
+      <PrivateSection status={server.status} refresh={server.refresh}>
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-line bg-paper p-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block text-xs font-medium text-ink-soft">
+              조회 월
+              <input type="month" value={month} disabled={busy} className="form-input mt-1 block"
+                onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setError(""); } }} />
+            </label>
+            <label className="block text-xs font-medium text-ink-soft">
+              학생 검색
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                placeholder="이름으로 검색" className="form-input mt-1 block w-36" />
+            </label>
+            <div className="flex flex-wrap rounded-lg border border-line p-1" aria-label="납부 상태">
+              {([
+                ["all", "전체", rows.length],
+                ["unpaid", "미납만", rows.length - paidCount],
+                ["paid", "완납", paidCount],
+              ] as const).map(([value, label, count]) => (
+                <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+                  className={"rounded-md px-3 py-1.5 text-sm " + (filter === value ? "bg-ink text-paper" : "text-ink-soft hover:bg-line-soft")}>
+                  {label} {count}
+                </button>
+              ))}
+            </div>
+          </div>
+          <PasswordSettings refresh={server.refresh} />
+        </div>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {data && (
+          <div className="rounded-xl border border-line">
+            <div className="max-h-[60vh] overflow-auto rounded-t-xl">
+              <table className="w-full min-w-[650px] border-separate border-spacing-0 whitespace-nowrap text-left text-sm">
+                <caption className="sr-only">{month} 원비 납부 명단</caption>
+                <thead className="sticky top-0 z-10 bg-line-soft text-xs text-ink-soft">
+                  <tr>
+                    {sortHeader("학생 이름", "name")}
+                    {sortHeader("납부일", "dueDate")}
+                    <th scope="col" className="border-r border-line px-3 py-2.5 text-right">교육비</th>
+                    <th scope="col" className="border-r border-line px-3 py-2.5 text-center">납부 여부</th>
+                    {sortHeader("납부일자", "paidOn")}
+                    <th scope="col" className="px-3 py-2.5">결제 방법</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((row) => (
+                    <tr key={row.id} className="hover:bg-line-soft">
+                      <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">{row.name}</th>
+                      <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate}</td>
+                      <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
+                        {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
+                      </td>
+                      <td className="border-r border-t border-line px-3 py-1.5 text-center">
+                        <input type="checkbox" checked={row.paid} className="h-4 w-4 align-middle"
+                          aria-label={row.name + " 납부 완료"} disabled={busy}
+                          onChange={(event) => {
+                            const paid = event.target.checked;
+                            void update(row.id, { paid, paidOn: paid ? todayInSeoul() : "" });
+                          }} />
+                      </td>
+                      <td className="border-r border-t border-line px-3 py-1.5">
+                        <input key={row.paidOn} type="date" defaultValue={row.paidOn} disabled={busy || !row.paid}
+                          aria-label={row.name + " 실제 납부일자"} className="h-8 rounded border border-line bg-paper px-2 text-sm disabled:opacity-50"
+                          onBlur={(event) => {
+                            const field = event.currentTarget;
+                            if (field.validity.valid && field.value !== row.paidOn) {
+                              const value = field.value;
+                              field.value = row.paidOn;
+                              void update(row.id, { paidOn: value });
+                            }
+                          }} />
+                      </td>
+                      <td className="border-t border-line px-3 py-1.5">
+                        <select value={row.method} disabled={busy} aria-label={row.name + " 결제 방법"}
+                          onChange={(event) => void update(row.id, { method: event.target.value as Payment["method"] })}
+                          className="h-8 rounded border border-line bg-paper px-2 text-sm">
+                          <option value="">미선택</option>
+                          {METHODS.map((method) => <option key={method}>{method}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                  {!visible.length && <tr><td colSpan={6} className="border-t border-line px-4 py-6 text-center text-muted">
+                    {rows.length ? "조건에 맞는 학생이 없어요." : "등록된 학생이 없어요."}
+                  </td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-b-xl border-t border-line bg-paper px-4 py-3 text-sm text-ink shadow-sm">
+              <p className="font-medium">월 교육비 합계 <span className="ml-2 text-base font-semibold tabular-nums">{WON.format(monthlyTotal)}</span></p>
+              {hasFilter && <p className="text-ink-soft">표시된 {visible.length}명 합계 <span className="ml-2 font-semibold tabular-nums text-ink">{WON.format(visibleTotal)}</span></p>}
+            </div>
+          </div>
+        )}
+      </PrivateSection>
+    </section>
   );
 }

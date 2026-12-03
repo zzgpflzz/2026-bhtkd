@@ -20,7 +20,7 @@ import VehicleManagement from "../../components/VehicleManagement";
 import AttendanceWithTabs from "../../components/AttendanceWithTabs";
 import ParentContact from "../../components/ParentContact";
 import ConsultManagement from "../../components/ConsultManagement";
-import TuitionManagement from "../../components/TuitionManagement";
+import TuitionManagement, { PrivateStudentProfile } from "../../components/TuitionManagement";
 import FieldTripManagement from "../../components/FieldTripManagement";
 import AwardsCeremony from "../../components/AwardsCeremony";
 import Scoreboard from "../../components/Scoreboard";
@@ -187,11 +187,13 @@ export default function AdminPage() {
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/field-trips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "logout" }),
-      });
+      await Promise.allSettled(["/api/field-trips", "/api/tuition-private"].map((url) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "logout" }),
+        }),
+      ));
     } catch {
       // Clear the existing admin state even if the network is unavailable.
     }
@@ -854,7 +856,7 @@ export default function AdminPage() {
         )}
 
         {activeTab === "tuition" && (
-          <TuitionManagement />
+          <TuitionManagement students={students} />
         )}
 
         {activeTab === "fieldTrips" && (
@@ -1029,6 +1031,8 @@ function StudentDetail({
           </a>
         </div>
       </div>
+
+      <PrivateStudentProfile key={student.id} studentId={student.id} />
 
       <div className="border border-line">
         <div className="p-4 border-b border-line flex items-center justify-between">
