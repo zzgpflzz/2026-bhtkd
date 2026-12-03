@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 
@@ -62,6 +62,28 @@ export async function POST(request: NextRequest) {
   return response;
 }
 
+function storageKey() {
+  const key = Buffer.from(process.env.FIELD_TRIPS_STORAGE_KEY ?? "", "hex");
+  if (key.length !== 32) throw new Error("Missing field trip storage key");
+  return key;
+}
+
+function seal(events: unknown, month: string, revision: number) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", storageKey(), nonce);
+  cipher.setAAD(Buffer.from(month + ":" + revision));
+  const data = Buffer.concat([cipher.update(JSON.stringify(events), "utf8"), cipher.final()]);
+  return Buffer.concat([nonce, cipher.getAuthTag(), data]).toString("base64");
+}
+
+function unseal(payload: string, month: string, revision: number): unknown {
+  const data = Buffer.from(payload, "base64");
+  const decipher = createDecipheriv("aes-256-gcm", storageKey(), data.subarray(0, 12));
+  decipher.setAAD(Buffer.from(month + ":" + revision));
+  decipher.setAuthTag(data.subarray(12, 28));
+  return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8"));
+}
+
 function documentFor(request: NextRequest) {
   const period = request.nextUrl.searchParams.get("month") ?? "";
   return PERIOD.test(period) ? getAdminDb().collection("fieldTripMonths").doc(period) : null;
@@ -74,7 +96,8 @@ export async function GET(request: NextRequest) {
     const document = documentFor(request);
     if (!document) return respond({ error: "invalid_month" }, 400);
     const saved = (await document.get()).data();
-    return respond({ events: saved?.events ?? [], revision: saved?.revision ?? 0 });
+    if (!saved) return respond({ events: [], revision: 0 });
+    return respond({ events: unseal(saved.payload, document.id, saved.revision), revision: saved.revision });
   } catch (error) {
     console.error("Field trips read failed", error);
     return respond({ error: "read_failed" }, 500);
@@ -131,7 +154,7 @@ export async function PUT(request: NextRequest) {
       const saved = (await transaction.get(document)).data();
       const current = saved?.revision ?? 0;
       if (current !== body.revision) return null;
-      transaction.set(document, { events, revision: current + 1 });
+      transaction.set(document, { payload: seal(events, document.id, current + 1), revision: current + 1 });
       return current + 1;
     });
     if (revision === null) return respond({ error: "conflict" }, 409);
