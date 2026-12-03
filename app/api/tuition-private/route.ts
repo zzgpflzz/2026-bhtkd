@@ -245,7 +245,7 @@ export async function GET(request: NextRequest) {
     const payments = Object.fromEntries(monthDocs.docs.map((doc) =>
       [doc.id.slice(("payment_" + month + "_").length), read(doc)]));
     const previous = Object.fromEntries(Array.from(legacy, ([id, value]) => [id, {
-      paid: value.isPaid === true, fee: value.amount, dueDate: value.dueDate,
+      paid: value.isPaid === true, fee: value.amount, dueDate: value.dueDate, paidOn: value.paidDate,
     }]));
     return respond({ profiles, payments, previous });
   } catch (error) {
@@ -275,10 +275,22 @@ export async function PUT(request: NextRequest) {
     if (body.kind !== "payment" || typeof month !== "string" || !PERIOD.test(month)) {
       return respond({ error: "invalid_request" }, 400);
     }
-    const update: { paid?: boolean; method?: string } = {};
+    const update: { paid?: boolean; method?: string; paidOn?: string } = {};
     if (typeof body.paid === "boolean") update.paid = body.paid;
     if (typeof body.method === "string" && METHODS.some((method) => method === body.method)) update.method = body.method;
-    if (update.paid === undefined && update.method === undefined) return respond({ error: "invalid_payment" }, 400);
+    if (body.paidOn !== undefined) {
+      if (typeof body.paidOn !== "string") return respond({ error: "invalid_payment_date" }, 400);
+      if (body.paidOn) {
+        const date = new Date(body.paidOn + "T00:00:00Z");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) || !Number.isFinite(date.getTime())
+          || date.toISOString().slice(0, 10) !== body.paidOn) {
+          return respond({ error: "invalid_payment_date" }, 400);
+        }
+      }
+      update.paidOn = body.paidOn;
+    }
+    if (update.paid === false) update.paidOn = "";
+    if (Object.keys(update).length === 0) return respond({ error: "invalid_payment" }, 400);
     const id = dataKey("payment", body.studentId, month);
     const doc = collection.doc(id);
     const payment = await db.runTransaction(async (transaction) => {
