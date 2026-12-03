@@ -60,6 +60,7 @@ function PrivateSection({ status, refresh, children }: { status: string; refresh
       const response = await fetch(API, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }),
       });
+      if (response.status === 429) throw new Error("비밀번호를 여러 번 틀렸어요. 잠시 후 다시 시도해 주세요.");
       if (!response.ok) throw new Error("비밀번호를 확인해 주세요.");
       setPassword("");
       refresh();
@@ -169,6 +170,82 @@ function ProfileFields({ studentId, initial, refresh }: { studentId: string; ini
   );
 }
 
+function PasswordSettings({ refresh }: { refresh: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  function close() {
+    setOpen(false);
+    setCurrent("");
+    setNext("");
+    setConfirmation("");
+    setMessage("");
+  }
+
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage("");
+    if (next !== confirmation) return setMessage("새 비밀번호 확인이 일치하지 않아요.");
+    if (next === current || next.trim() !== next) return setMessage("현재와 다른 비밀번호를 앞뒤 공백 없이 입력해 주세요.");
+    setBusy(true);
+    try {
+      const response = await fetch(API, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "change_password", password: current, newPassword: next }),
+      });
+      if (!response.ok) {
+        const { error } = await response.json();
+        if (error === "login_required") return refresh();
+        if (error === "locked") return setMessage("시도 횟수가 너무 많아요. 잠시 후 다시 시도해 주세요.");
+        if (error === "invalid_password") return setMessage("현재 비밀번호가 맞지 않아요.");
+        throw new Error("Password change failed");
+      }
+      close();
+      setMessage("비밀번호를 변경했어요. 다른 기기에서는 새 비밀번호로 다시 인증해 주세요.");
+    } catch {
+      setMessage("비밀번호를 변경하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <button type="button" aria-expanded={open} disabled={busy} onClick={() => {
+        if (open) close();
+        else { setMessage(""); setOpen(true); }
+      }} className="rounded border border-line px-3 py-2 text-sm text-ink">
+        {open ? "닫기" : "비밀번호 변경"}
+      </button>
+      {open && (
+        <form onSubmit={changePassword} className="max-w-md space-y-3 rounded-xl border border-line bg-paper p-4">
+          <label className="block text-sm text-ink-soft">
+            현재 비밀번호
+            <input type="password" required autoComplete="current-password" value={current}
+              onChange={(event) => setCurrent(event.target.value)} className="form-input mt-1 w-full" />
+          </label>
+          <label className="block text-sm text-ink-soft">
+            새 비밀번호 (8자 이상)
+            <input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={next}
+              onChange={(event) => setNext(event.target.value)} className="form-input mt-1 w-full" />
+          </label>
+          <label className="block text-sm text-ink-soft">
+            새 비밀번호 확인
+            <input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)} className="form-input mt-1 w-full" />
+          </label>
+          <button disabled={busy} className="rounded bg-ink px-4 py-2 text-sm text-paper">새 비밀번호 저장</button>
+        </form>
+      )}
+      {message && <p role="status" className="text-sm text-ink-soft">{message}</p>}
+    </div>
+  );
+}
+
 function currentMonth() {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit",
@@ -214,6 +291,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
     <section className="mx-auto max-w-6xl space-y-4">
       <h1 className="text-2xl font-semibold text-ink">원비 관리</h1>
       <PrivateSection status={server.status} refresh={server.refresh}>
+        <PasswordSettings refresh={server.refresh} />
         <label className="block text-sm text-ink-soft">
           조회 월
           <input type="month" value={month} disabled={busy} className="form-input ml-2"
