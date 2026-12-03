@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import type { DocumentData, DocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -25,7 +26,9 @@ function sign(value: string, secret: string) {
 
 function authorize(request: NextRequest) {
   const secret = process.env.TUITION_ADMIN_PASSWORD;
-  if (!secret || secret.length < 20) return respond({ error: "setup_required" }, 503);
+  if (!secret || secret.length < 20 || !/^[a-f0-9]{64}$/i.test(process.env.TUITION_STORAGE_KEY ?? "")) {
+    return respond({ error: "setup_required" }, 503);
+  }
   const [expires, signature] = (request.cookies.get(COOKIE)?.value ?? "").split(".");
   if (!signature || !(Number(expires) > Date.now()) || !equal(sign(expires, secret), signature)) {
     return respond({ error: "login_required" }, 401);
@@ -93,7 +96,7 @@ function dataKey(kind: string, studentId: string, month?: string) {
   return kind + "_" + (month ? month + "_" : "") + studentId;
 }
 
-function read(doc: FirebaseFirestore.DocumentSnapshot) {
+function read(doc: DocumentSnapshot) {
   const data = doc.data();
   if (!data) return null;
   return unseal(data.payload, doc.id, data.revision) as Record<string, unknown>;
@@ -141,7 +144,7 @@ export async function GET(request: NextRequest) {
       collection.where("month", "==", month).get(),
       process.env.VERCEL_ENV === "production" ? db.collection("tuitions").where("month", "==", month).get() : null,
     ]);
-    const legacy = new Map<string, FirebaseFirestore.DocumentData>();
+    const legacy = new Map<string, DocumentData>();
     for (const doc of oldDocs?.docs ?? []) {
       const value = doc.data();
       if (!SAFE_ID.test(value.studentId ?? "")) continue;
