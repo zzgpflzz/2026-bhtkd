@@ -9,11 +9,11 @@ const METHODS = ["현금", "은행", "카드"] as const;
 const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
 const PROFILE = { joinedOn: "", guardianName: "", guardianPhone: "", address: "", memo: "", fee: "", dueDay: "" };
 type Profile = typeof PROFILE;
-type Payment = { paid?: boolean; method?: typeof METHODS[number] | "" };
+type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string };
 type TuitionData = {
   profiles: Record<string, Pick<Profile, "fee" | "dueDay">>;
   payments: Record<string, Payment>;
-  previous: Record<string, { paid: boolean; fee?: number; dueDate?: string }>;
+  previous: Record<string, { paid: boolean; fee?: number; dueDate?: string; paidOn?: string }>;
 };
 
 function useProtectedData<T>(query: string) {
@@ -246,11 +246,11 @@ function PasswordSettings({ refresh }: { refresh: () => void }) {
   );
 }
 
-function currentMonth() {
+function todayInSeoul() {
   const parts = new Intl.DateTimeFormat("en", {
-    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit",
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
   }).formatToParts();
-  return parts.find((part) => part.type === "year")?.value + "-" + parts.find((part) => part.type === "month")?.value;
+  return ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)?.value).join("-");
 }
 
 function formatDueDate(month: string, dueDay: string | undefined, fallback: string | undefined) {
@@ -260,12 +260,49 @@ function formatDueDate(month: string, dueDay: string | undefined, fallback: stri
   return month + "-" + String(Math.min(Number(dueDay), lastDay)).padStart(2, "0");
 }
 
+type SortColumn = "name" | "dueDate" | "paidOn";
+type PaymentFilter = "all" | "unpaid" | "paid";
+
 export default function TuitionManagement({ students }: { students: Student[] }) {
-  const [month, setMonth] = useState(currentMonth);
+  const [month, setMonth] = useState(() => todayInSeoul().slice(0, 7));
+  const [sort, setSort] = useState<{ column: SortColumn; descending: boolean }>({ column: "name", descending: false });
+  const [filter, setFilter] = useState<PaymentFilter>("all");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const server = useProtectedData<TuitionData>("?month=" + encodeURIComponent(month));
   const data = server.data;
+
+  const rows = data ? students.map((student) => {
+    const profile = data.profiles[student.id];
+    const previous = data.previous[student.id];
+    const payment = data.payments[student.id];
+    const paid = payment?.paid ?? previous?.paid ?? false;
+    return {
+      id: student.id,
+      name: student.name,
+      dueDate: formatDueDate(month, profile?.dueDay, previous?.dueDate),
+      amount: profile?.fee ? Number(profile.fee) : previous?.fee,
+      paid,
+      paidOn: paid ? payment?.paidOn ?? previous?.paidOn ?? "" : "",
+      method: payment?.method ?? "",
+    };
+  }) : [];
+  const paidCount = rows.filter((row) => row.paid).length;
+  const visible = rows.filter((row) =>
+    (filter === "all" || row.paid === (filter === "paid"))
+    && row.name.toLocaleLowerCase("ko").includes(search.trim().toLocaleLowerCase("ko")),
+  ).sort((a, b) => {
+    const left = a[sort.column];
+    const right = b[sort.column];
+    if (sort.column !== "name") {
+      const leftMissing = !left || left === "미등록";
+      const rightMissing = !right || right === "미등록";
+      if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+    }
+    const order = left.localeCompare(right, "ko");
+    return order * (sort.descending ? -1 : 1) || a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id);
+  });
 
   async function update(studentId: string, value: Payment) {
     if (!data || busy) return;
@@ -287,52 +324,106 @@ export default function TuitionManagement({ students }: { students: Student[] })
     }
   }
 
+  function sortHeader(label: string, column: SortColumn) {
+    const active = sort.column === column;
+    return (
+      <th scope="col" aria-sort={active ? sort.descending ? "descending" : "ascending" : "none"}
+        className="border-r border-line bg-line-soft px-3 py-2.5">
+        <button type="button" className="inline-flex items-center gap-1"
+          onClick={() => setSort({ column, descending: active && !sort.descending })}>
+          {label}<span aria-hidden="true" className="text-xs text-muted">{active ? sort.descending ? "↓" : "↑" : "↕"}</span>
+        </button>
+      </th>
+    );
+  }
+
   return (
-    <section className="mx-auto max-w-6xl space-y-4">
+    <section className="mx-auto max-w-7xl space-y-4">
       <h1 className="text-2xl font-semibold text-ink">원비 관리</h1>
       <PrivateSection status={server.status} refresh={server.refresh}>
-        <PasswordSettings refresh={server.refresh} />
-        <label className="block text-sm text-ink-soft">
-          조회 월
-          <input type="month" value={month} disabled={busy} className="form-input ml-2"
-            onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setError(""); } }} />
-        </label>
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-line bg-paper p-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block text-xs font-medium text-ink-soft">
+              조회 월
+              <input type="month" value={month} disabled={busy} className="form-input mt-1 block"
+                onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setError(""); } }} />
+            </label>
+            <label className="block text-xs font-medium text-ink-soft">
+              학생 검색
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                placeholder="이름으로 검색" className="form-input mt-1 block w-36" />
+            </label>
+            <div className="flex flex-wrap rounded-lg border border-line p-1" aria-label="납부 상태">
+              {([
+                ["all", "전체", rows.length],
+                ["unpaid", "미납만", rows.length - paidCount],
+                ["paid", "완납", paidCount],
+              ] as const).map(([value, label, count]) => (
+                <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+                  className={"rounded-md px-3 py-1.5 text-sm " + (filter === value ? "bg-ink text-paper" : "text-ink-soft hover:bg-line-soft")}>
+                  {label} {count}
+                </button>
+              ))}
+            </div>
+          </div>
+          <PasswordSettings refresh={server.refresh} />
+        </div>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         {data && (
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full whitespace-nowrap text-left text-sm">
+          <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">
+            <table className="w-full min-w-[650px] border-separate border-spacing-0 whitespace-nowrap text-left text-sm">
               <caption className="sr-only">{month} 원비 납부 명단</caption>
-              <thead className="bg-line-soft">
-                <tr>{["학생 이름", "납부일", "교육비", "납부 여부", "결제 방법"].map((title) =>
-                  <th key={title} scope="col" className="px-4 py-3">{title}</th>)}</tr>
+              <thead className="sticky top-0 z-10 bg-line-soft text-xs text-ink-soft">
+                <tr>
+                  {sortHeader("학생 이름", "name")}
+                  {sortHeader("납부일", "dueDate")}
+                  <th scope="col" className="border-r border-line px-3 py-2.5 text-right">교육비</th>
+                  <th scope="col" className="border-r border-line px-3 py-2.5 text-center">납부 여부</th>
+                  {sortHeader("납부일자", "paidOn")}
+                  <th scope="col" className="px-3 py-2.5">결제 방법</th>
+                </tr>
               </thead>
               <tbody>
-                {[...students].sort((a, b) => a.name.localeCompare(b.name, "ko")).map((student) => {
-                  const profile = data.profiles[student.id];
-                  const previous = data.previous[student.id];
-                  const payment = data.payments[student.id];
-                  const amount = profile?.fee ? Number(profile.fee) : previous?.fee;
-                  return (
-                    <tr key={student.id} className="border-t border-line">
-                      <th scope="row" className="px-4 py-3 font-medium">{student.name}</th>
-                      <td className="px-4 py-3">{formatDueDate(month, profile?.dueDay, previous?.dueDate)}</td>
-                      <td className="px-4 py-3 tabular-nums">{typeof amount === "number" ? WON.format(amount) : "미등록"}</td>
-                      <td className="px-4 py-3">
-                        <input type="checkbox" checked={payment?.paid ?? previous?.paid ?? false}
-                          aria-label={student.name + " 납부 완료"} disabled={busy}
-                          onChange={(event) => void update(student.id, { paid: event.target.checked })} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <select value={payment?.method ?? ""} disabled={busy} aria-label={student.name + " 결제 방법"}
-                          onChange={(event) => void update(student.id, { method: event.target.value as Payment["method"] })} className="form-input">
-                          <option value="">미선택</option>
-                          {METHODS.map((method) => <option key={method}>{method}</option>)}
-                        </select>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {!students.length && <tr><td colSpan={5} className="px-4 py-6 text-center text-muted">등록된 학생이 없어요.</td></tr>}
+                {visible.map((row) => (
+                  <tr key={row.id} className="hover:bg-line-soft">
+                    <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">{row.name}</th>
+                    <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate}</td>
+                    <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
+                      {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
+                    </td>
+                    <td className="border-r border-t border-line px-3 py-1.5 text-center">
+                      <input type="checkbox" checked={row.paid} className="h-4 w-4 align-middle"
+                        aria-label={row.name + " 납부 완료"} disabled={busy}
+                        onChange={(event) => {
+                          const paid = event.target.checked;
+                          void update(row.id, { paid, paidOn: paid ? todayInSeoul() : "" });
+                        }} />
+                    </td>
+                    <td className="border-r border-t border-line px-3 py-1.5">
+                      <input key={row.paidOn} type="date" defaultValue={row.paidOn} disabled={busy || !row.paid}
+                        aria-label={row.name + " 실제 납부일자"} className="h-8 rounded border border-line bg-paper px-2 text-sm disabled:opacity-50"
+                        onBlur={(event) => {
+                          const field = event.currentTarget;
+                          if (field.validity.valid && field.value !== row.paidOn) {
+                            const value = field.value;
+                            field.value = row.paidOn;
+                            void update(row.id, { paidOn: value });
+                          }
+                        }} />
+                    </td>
+                    <td className="border-t border-line px-3 py-1.5">
+                      <select value={row.method} disabled={busy} aria-label={row.name + " 결제 방법"}
+                        onChange={(event) => void update(row.id, { method: event.target.value as Payment["method"] })}
+                        className="h-8 rounded border border-line bg-paper px-2 text-sm">
+                        <option value="">미선택</option>
+                        {METHODS.map((method) => <option key={method}>{method}</option>)}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+                {!visible.length && <tr><td colSpan={6} className="border-t border-line px-4 py-6 text-center text-muted">
+                  {rows.length ? "조건에 맞는 학생이 없어요." : "등록된 학생이 없어요."}
+                </td></tr>}
               </tbody>
             </table>
           </div>
