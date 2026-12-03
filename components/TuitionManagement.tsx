@@ -304,6 +304,10 @@ export default function TuitionManagement({ students }: { students: Student[] })
     return order * (sort.descending ? -1 : 1) || a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id);
   });
 
+  const monthlyTotal = rows.reduce((total, row) => total + (row.amount ?? 0), 0);
+  const visibleTotal = visible.reduce((total, row) => total + (row.amount ?? 0), 0);
+  const hasFilter = filter !== "all" || search.trim() !== "";
+
   async function update(studentId: string, value: Payment) {
     if (!data || busy) return;
     setBusy(true);
@@ -370,62 +374,68 @@ export default function TuitionManagement({ students }: { students: Student[] })
         </div>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         {data && (
-          <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">
-            <table className="w-full min-w-[650px] border-separate border-spacing-0 whitespace-nowrap text-left text-sm">
-              <caption className="sr-only">{month} 원비 납부 명단</caption>
-              <thead className="sticky top-0 z-10 bg-line-soft text-xs text-ink-soft">
-                <tr>
-                  {sortHeader("학생 이름", "name")}
-                  {sortHeader("납부일", "dueDate")}
-                  <th scope="col" className="border-r border-line px-3 py-2.5 text-right">교육비</th>
-                  <th scope="col" className="border-r border-line px-3 py-2.5 text-center">납부 여부</th>
-                  {sortHeader("납부일자", "paidOn")}
-                  <th scope="col" className="px-3 py-2.5">결제 방법</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((row) => (
-                  <tr key={row.id} className="hover:bg-line-soft">
-                    <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">{row.name}</th>
-                    <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate}</td>
-                    <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
-                      {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
-                    </td>
-                    <td className="border-r border-t border-line px-3 py-1.5 text-center">
-                      <input type="checkbox" checked={row.paid} className="h-4 w-4 align-middle"
-                        aria-label={row.name + " 납부 완료"} disabled={busy}
-                        onChange={(event) => {
-                          const paid = event.target.checked;
-                          void update(row.id, { paid, paidOn: paid ? todayInSeoul() : "" });
-                        }} />
-                    </td>
-                    <td className="border-r border-t border-line px-3 py-1.5">
-                      <input key={row.paidOn} type="date" defaultValue={row.paidOn} disabled={busy || !row.paid}
-                        aria-label={row.name + " 실제 납부일자"} className="h-8 rounded border border-line bg-paper px-2 text-sm disabled:opacity-50"
-                        onBlur={(event) => {
-                          const field = event.currentTarget;
-                          if (field.validity.valid && field.value !== row.paidOn) {
-                            const value = field.value;
-                            field.value = row.paidOn;
-                            void update(row.id, { paidOn: value });
-                          }
-                        }} />
-                    </td>
-                    <td className="border-t border-line px-3 py-1.5">
-                      <select value={row.method} disabled={busy} aria-label={row.name + " 결제 방법"}
-                        onChange={(event) => void update(row.id, { method: event.target.value as Payment["method"] })}
-                        className="h-8 rounded border border-line bg-paper px-2 text-sm">
-                        <option value="">미선택</option>
-                        {METHODS.map((method) => <option key={method}>{method}</option>)}
-                      </select>
-                    </td>
+          <div className="rounded-xl border border-line">
+            <div className="max-h-[60vh] overflow-auto rounded-t-xl">
+              <table className="w-full min-w-[650px] border-separate border-spacing-0 whitespace-nowrap text-left text-sm">
+                <caption className="sr-only">{month} 원비 납부 명단</caption>
+                <thead className="sticky top-0 z-10 bg-line-soft text-xs text-ink-soft">
+                  <tr>
+                    {sortHeader("학생 이름", "name")}
+                    {sortHeader("납부일", "dueDate")}
+                    <th scope="col" className="border-r border-line px-3 py-2.5 text-right">교육비</th>
+                    <th scope="col" className="border-r border-line px-3 py-2.5 text-center">납부 여부</th>
+                    {sortHeader("납부일자", "paidOn")}
+                    <th scope="col" className="px-3 py-2.5">결제 방법</th>
                   </tr>
-                ))}
-                {!visible.length && <tr><td colSpan={6} className="border-t border-line px-4 py-6 text-center text-muted">
-                  {rows.length ? "조건에 맞는 학생이 없어요." : "등록된 학생이 없어요."}
-                </td></tr>}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {visible.map((row) => (
+                    <tr key={row.id} className="hover:bg-line-soft">
+                      <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">{row.name}</th>
+                      <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate}</td>
+                      <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
+                        {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
+                      </td>
+                      <td className="border-r border-t border-line px-3 py-1.5 text-center">
+                        <input type="checkbox" checked={row.paid} className="h-4 w-4 align-middle"
+                          aria-label={row.name + " 납부 완료"} disabled={busy}
+                          onChange={(event) => {
+                            const paid = event.target.checked;
+                            void update(row.id, { paid, paidOn: paid ? todayInSeoul() : "" });
+                          }} />
+                      </td>
+                      <td className="border-r border-t border-line px-3 py-1.5">
+                        <input key={row.paidOn} type="date" defaultValue={row.paidOn} disabled={busy || !row.paid}
+                          aria-label={row.name + " 실제 납부일자"} className="h-8 rounded border border-line bg-paper px-2 text-sm disabled:opacity-50"
+                          onBlur={(event) => {
+                            const field = event.currentTarget;
+                            if (field.validity.valid && field.value !== row.paidOn) {
+                              const value = field.value;
+                              field.value = row.paidOn;
+                              void update(row.id, { paidOn: value });
+                            }
+                          }} />
+                      </td>
+                      <td className="border-t border-line px-3 py-1.5">
+                        <select value={row.method} disabled={busy} aria-label={row.name + " 결제 방법"}
+                          onChange={(event) => void update(row.id, { method: event.target.value as Payment["method"] })}
+                          className="h-8 rounded border border-line bg-paper px-2 text-sm">
+                          <option value="">미선택</option>
+                          {METHODS.map((method) => <option key={method}>{method}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                  {!visible.length && <tr><td colSpan={6} className="border-t border-line px-4 py-6 text-center text-muted">
+                    {rows.length ? "조건에 맞는 학생이 없어요." : "등록된 학생이 없어요."}
+                  </td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-b-xl border-t border-line bg-paper px-4 py-3 text-sm text-ink shadow-sm">
+              <p className="font-medium">월 교육비 합계 <span className="ml-2 text-base font-semibold tabular-nums">{WON.format(monthlyTotal)}</span></p>
+              {hasFilter && <p className="text-ink-soft">표시된 {visible.length}명 합계 <span className="ml-2 font-semibold tabular-nums text-ink">{WON.format(visibleTotal)}</span></p>}
+            </div>
           </div>
         )}
       </PrivateSection>
