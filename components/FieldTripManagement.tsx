@@ -9,13 +9,26 @@ type Entry = {
   name: string;
   paid: boolean;
   amount: string;
-  paidOn: string;
-  method: string;
 };
 
-const EMPTY_ENTRY: Entry = { id: "", name: "", paid: false, amount: "", paidOn: "", method: "" };
+type TripEvent = { id: string; name: string; entries: Entry[] };
+type MonthData = { events: TripEvent[] };
+
+const EMPTY_ENTRY: Entry = { id: "", name: "", paid: false, amount: "" };
 const KEY_PREFIX = "bhtkd.fieldTrips.";
 const money = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
+
+function parseMonth(saved: string | null): MonthData {
+  if (!saved) return { events: [] };
+  const parsed = JSON.parse(saved);
+  if (Array.isArray(parsed)) {
+    return {
+      events: parsed.length ? [{ id: "legacy", name: "기존 체험학습", entries: parsed }] : [],
+    };
+  }
+  if (Array.isArray(parsed?.events)) return parsed;
+  throw new Error("Invalid field trip data");
+}
 
 export default function FieldTripManagement({ students }: { students: Student[] }) {
   const [period, setPeriod] = useState(() => {
@@ -28,21 +41,22 @@ export default function FieldTripManagement({ students }: { students: Student[] 
     };
   });
   const key = KEY_PREFIX + period.year + "-" + String(period.month).padStart(2, "0");
-  const [monthData, setMonthData] = useState<{ key: string; entries: Entry[] } | null>(null);
+  const [monthData, setMonthData] = useState<(MonthData & { key: string }) | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState("");
+  const [eventName, setEventName] = useState("");
   const [form, setForm] = useState(EMPTY_ENTRY);
   const [error, setError] = useState("");
   const ready = monthData?.key === key;
-  const entries = ready ? monthData.entries : [];
+  const events = ready ? monthData.events : [];
+  const selectedEvent = events.find((trip) => trip.id === selectedEventId) ?? events[0];
+  const entries = selectedEvent?.entries ?? [];
   const paidCount = entries.filter((entry) => entry.paid).length;
   const total = entries.reduce((sum, entry) => sum + (entry.paid ? Number(entry.amount) : 0), 0);
 
   useEffect(() => {
     function load() {
       try {
-        const saved = localStorage.getItem(key);
-        const parsed = saved ? JSON.parse(saved) : [];
-        if (!Array.isArray(parsed)) throw new Error("Invalid field trip entries");
-        setMonthData({ key, entries: parsed });
+        setMonthData({ ...parseMonth(localStorage.getItem(key)), key });
         setError("");
       } catch {
         setMonthData(null);
@@ -60,21 +74,46 @@ export default function FieldTripManagement({ students }: { students: Student[] 
   function changePeriod(year: number, month: number) {
     setForm(EMPTY_ENTRY);
     setError("");
+    setSelectedEventId("");
+    setEventName("");
     setPeriod({ year, month });
   }
 
-  function saveEntries(update: (previous: Entry[]) => Entry[]) {
+  function saveMonth(update: (previous: MonthData) => MonthData) {
     if (!ready) return false;
     try {
-      const saved = localStorage.getItem(key);
-      const next = update(saved ? JSON.parse(saved) : []);
+      const next = update(parseMonth(localStorage.getItem(key)));
       localStorage.setItem(key, JSON.stringify(next));
-      setMonthData({ key, entries: next });
+      setMonthData({ ...next, key });
       setError("");
       return true;
     } catch {
       setError("기록을 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.");
       return false;
+    }
+  }
+
+  function saveEntries(update: (previous: Entry[]) => Entry[]) {
+    if (!selectedEvent) return false;
+    return saveMonth((previous) => {
+      if (!previous.events.some((trip) => trip.id === selectedEvent.id)) {
+        throw new Error("Field trip event missing");
+      }
+      return { events: previous.events.map((trip) =>
+        trip.id === selectedEvent.id ? { ...trip, entries: update(trip.entries) } : trip,
+      ) };
+    });
+  }
+
+  function addEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = eventName.trim();
+    if (!name) return;
+    const trip = { id: crypto.randomUUID(), name, entries: [] };
+    if (saveMonth((previous) => ({ events: [...previous.events, trip] }))) {
+      setSelectedEventId(trip.id);
+      setEventName("");
+      setForm(EMPTY_ENTRY);
     }
   }
 
@@ -112,6 +151,34 @@ export default function FieldTripManagement({ students }: { students: Student[] 
         </label>
       </div>
 
+      <div className="space-y-3 border border-line p-4">
+        {events.length > 0 && (
+          <label className="block text-sm text-ink-soft">
+            확인할 행사
+            <select value={selectedEvent?.id ?? ""} onChange={(event) => {
+              setSelectedEventId(event.target.value);
+              setForm(EMPTY_ENTRY);
+            }} className="form-input mt-1 w-full">
+              {events.map((trip) => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
+            </select>
+          </label>
+        )}
+        <form onSubmit={addEvent} className="flex items-end gap-2">
+          <label className="min-w-0 flex-1 text-sm text-ink-soft">
+            새 행사 이름
+            <input required maxLength={80} value={eventName} onChange={(event) => setEventName(event.target.value)}
+              placeholder="예) 겨울 눈썰매 체험" className="form-input mt-1 w-full" />
+          </label>
+          <button type="submit" disabled={!ready} className="shrink-0 border border-line px-3 py-2 text-sm disabled:opacity-50">행사 추가</button>
+        </form>
+      </div>
+
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {ready && !selectedEvent && <p className="text-sm text-muted">이 달의 행사를 추가하면 참가 명단을 작성할 수 있어요.</p>}
+
+      {selectedEvent && (
+      <div key={selectedEvent.id} className="space-y-5">
+      <h2 className="text-lg font-semibold text-ink">{selectedEvent.name}</h2>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["참가 인원", entries.length + "명"],
@@ -126,7 +193,6 @@ export default function FieldTripManagement({ students }: { students: Student[] 
         ))}
       </dl>
 
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <form onSubmit={submit} className="space-y-3 border border-line p-4">
         <h2 className="font-semibold text-ink">{form.id ? "참가 기록 수정" : "참가 학생 추가"}</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -148,17 +214,6 @@ export default function FieldTripManagement({ students }: { students: Student[] 
             금액 (원)
             <input type="number" min="0" max="999999999" step="1" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className="form-input mt-1 w-full" />
           </label>
-          <label className="text-sm text-ink-soft">
-            결제일
-            <input type="date" value={form.paidOn} onChange={(event) => setForm({ ...form, paidOn: event.target.value })} className="form-input mt-1 w-full" />
-          </label>
-          <label className="text-sm text-ink-soft">
-            결제 수단
-            <select value={form.method} onChange={(event) => setForm({ ...form, method: event.target.value })} className="form-input mt-1 w-full">
-              <option value="">미입력</option>
-              <option>계좌이체</option><option>카드</option><option>현금</option><option>기타</option>
-            </select>
-          </label>
         </div>
         <div className="flex justify-end gap-2">
           {form.id && <button type="button" onClick={() => setForm(EMPTY_ENTRY)} className="border border-line px-4 py-2 text-sm">취소</button>}
@@ -168,9 +223,9 @@ export default function FieldTripManagement({ students }: { students: Student[] 
 
       <div className="overflow-x-auto border border-line">
         <table className="w-full whitespace-nowrap text-left text-sm">
-          <caption className="sr-only">{period.year}년 {period.month}월 체험학습 참가 및 결제 명단</caption>
+          <caption className="sr-only">{period.year}년 {period.month}월 {selectedEvent.name} 참가 및 결제 명단</caption>
           <thead className="bg-line-soft">
-            <tr>{["이름", "결제 상태", "금액", "결제일", "결제 수단", "관리"].map((label) => <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
+            <tr>{["이름", "결제 상태", "금액", "관리"].map((label) => <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
           </thead>
           <tbody>
             {entries.map((entry) => (
@@ -178,8 +233,6 @@ export default function FieldTripManagement({ students }: { students: Student[] 
                 <th scope="row" className="px-3 py-2 font-medium">{entry.name}</th>
                 <td className="px-3 py-2">{entry.paid ? "결제 완료" : "미결제"}</td>
                 <td className="px-3 py-2">{entry.amount ? money.format(Number(entry.amount)) : "—"}</td>
-                <td className="px-3 py-2">{entry.paidOn || "—"}</td>
-                <td className="px-3 py-2">{entry.method || "—"}</td>
                 <td className="space-x-3 px-3 py-2">
                   <button type="button" onClick={() => setForm(entry)} className="underline">수정</button>
                   <button type="button" onClick={() => {
@@ -191,11 +244,13 @@ export default function FieldTripManagement({ students }: { students: Student[] 
               </tr>
             ))}
             {ready && entries.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-6 text-center text-muted">이번 달에 등록한 참가 학생이 없어요.</td></tr>
+              <tr><td colSpan={4} className="px-3 py-6 text-center text-muted">이 행사에 등록한 참가 학생이 없어요.</td></tr>
             )}
           </tbody>
         </table>
       </div>
+      </div>
+      )}
     </section>
   );
 }
