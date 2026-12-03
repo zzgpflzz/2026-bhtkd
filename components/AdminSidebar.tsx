@@ -10,7 +10,7 @@ const MENU_ITEMS = [
   { id: "attendance", icon: Award, label: "출석체크" },
   { id: "contacts", icon: Phone, label: "학부모 연락처" },
   { id: "consult", icon: MessageSquare, label: "학부모 상담일지" },
-  { id: "tuition", icon: DollarSign, label: "교육비 관리" },
+  { id: "tuition", icon: DollarSign, label: "원비 관리" },
   { id: "fieldTrips", icon: MapPin, label: "체험학습" },
   { id: "awards", icon: Trophy, label: "시상식" },
   { id: "scoreboard", icon: ClipboardList, label: "점수기록판" },
