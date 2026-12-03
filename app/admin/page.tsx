@@ -185,7 +185,16 @@ export default function AdminPage() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/field-trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" }),
+      });
+    } catch {
+      // Clear the existing admin state even if the network is unavailable.
+    }
     setAuthed(false);
     sessionStorage.removeItem("baekho-admin-auth");
   };
