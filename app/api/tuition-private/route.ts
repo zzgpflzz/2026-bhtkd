@@ -1,4 +1,5 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import type { DocumentData, DocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
@@ -24,15 +25,63 @@ function sign(value: string, secret: string) {
   return createHmac("sha256", secret).update(value).digest("hex");
 }
 
-function authorize(request: NextRequest) {
-  const secret = process.env.TUITION_ADMIN_PASSWORD;
-  if (!secret || secret.length < 20 || !/^[a-f0-9]{64}$/i.test(process.env.TUITION_STORAGE_KEY ?? "")) {
-    return respond({ error: "setup_required" }, 503);
-  }
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
+const LOCK_MS = 15 * 60 * 1000;
+const MAX_ATTEMPTS = 5;
+const CREDENTIAL_ID = "_access";
+const derivePassword = promisify(scrypt);
+
+type AccessState = {
+  salt?: string;
+  hash?: string;
+  failures: number;
+  expires: number;
+};
+
+function configured() {
+  return !!process.env.TUITION_ADMIN_PASSWORD && /^[a-f0-9]{64}$/i.test(process.env.TUITION_STORAGE_KEY ?? "");
+}
+
+function readAccess(doc: DocumentSnapshot): AccessState {
+  const saved = doc.data();
+  if (!saved) return { failures: 0, expires: 0 };
+  return unseal(saved.payload, CREDENTIAL_ID, 1) as AccessState;
+}
+
+function sessionSignature(expires: string, access: AccessState) {
+  const version = access.salt ?? process.env.TUITION_ADMIN_PASSWORD ?? "";
+  return sign("session:" + expires + ":" + version, storageKey().toString("hex"));
+}
+
+function hasSession(request: NextRequest, access: AccessState) {
   const [expires, signature] = (request.cookies.get(COOKIE)?.value ?? "").split(".");
-  if (!signature || !(Number(expires) > Date.now()) || !equal(sign(expires, secret), signature)) {
-    return respond({ error: "login_required" }, 401);
+  return !!signature && Number(expires) > Date.now() && equal(sessionSignature(expires, access), signature);
+}
+
+async function authorize(request: NextRequest) {
+  if (!configured()) return respond({ error: "setup_required" }, 503);
+  if (!request.cookies.has(COOKIE)) return respond({ error: "login_required" }, 401);
+  try {
+    const access = readAccess(await getAdminDb().collection(COLLECTION).doc(CREDENTIAL_ID).get());
+    if (!hasSession(request, access)) return respond({ error: "login_required" }, 401);
+  } catch (error) {
+    console.error("Tuition session verification failed", error);
+    return respond({ error: "auth_unavailable" }, 503);
   }
+}
+
+async function hashPassword(password: string, salt: string) {
+  const peppered = sign(password, storageKey().toString("hex"));
+  return (await derivePassword(peppered, salt, 64) as Buffer).toString("hex");
+}
+
+async function matchesPassword(password: string, access: AccessState) {
+  if (access.hash && access.salt) {
+    return equal(await hashPassword(password, access.salt), access.hash);
+  }
+  const initial = process.env.TUITION_ADMIN_PASSWORD ?? "";
+  return equal(sign("initial-login", password), sign("initial-login", initial));
 }
 
 function sessionCookie(response: NextResponse, value: string, maxAge: number) {
@@ -46,27 +95,65 @@ function sessionCookie(response: NextResponse, value: string, maxAge: number) {
 }
 
 export async function POST(request: NextRequest) {
-  const secret = process.env.TUITION_ADMIN_PASSWORD;
-  if (!secret || secret.length < 20) return respond({ error: "setup_required" }, 503);
   const body = await request.json().catch(() => null);
   if (body?.action === "logout") {
     const response = respond({ ok: true });
     sessionCookie(response, "", 0);
     return response;
   }
-  if (typeof body?.password !== "string" || body.password.length > 512
-    || !equal(sign("tuition-login", body.password), sign("tuition-login", secret))) {
-    return respond({ error: "invalid_password" }, 401);
+  if (!configured()) return respond({ error: "setup_required" }, 503);
+  const password = body?.password;
+  const changing = body?.action === "change_password";
+  const nextPassword = body?.newPassword;
+  if (typeof password !== "string" || !password || password.length > 512) {
+    return respond({ error: "invalid_password" }, 400);
   }
-  const expires = String(Date.now() + SESSION_SECONDS * 1000);
-  const response = respond({ ok: true });
-  sessionCookie(response, expires + "." + sign(expires, secret), SESSION_SECONDS);
-  return response;
+  if (changing && (typeof nextPassword !== "string" || nextPassword.length < MIN_PASSWORD_LENGTH
+    || nextPassword.length > MAX_PASSWORD_LENGTH || nextPassword !== nextPassword.trim()
+    || nextPassword === password)) {
+    return respond({ error: "invalid_new_password" }, 400);
+  }
+
+  try {
+    const db = getAdminDb();
+    const doc = db.collection(COLLECTION).doc(CREDENTIAL_ID);
+    const result = await db.runTransaction(async (transaction) => {
+      const access = readAccess(await transaction.get(doc));
+      if (changing && !hasSession(request, access)) return { error: "login_required", status: 401 } as const;
+      const now = Date.now();
+      const failures = access.expires > now ? access.failures : 0;
+      if (failures >= MAX_ATTEMPTS) return { error: "locked", status: 429 } as const;
+      const save = (value: AccessState) => transaction.set(doc, { revision: 1, payload: seal(value, CREDENTIAL_ID, 1) });
+      if (!await matchesPassword(password, access)) {
+        save({ ...access, failures: failures + 1, expires: failures ? access.expires : now + LOCK_MS });
+        return failures + 1 >= MAX_ATTEMPTS
+          ? { error: "locked", status: 429 } as const
+          : { error: "invalid_password", status: 401 } as const;
+      }
+      const updated = { ...access, failures: 0, expires: 0 };
+      if (changing) {
+        updated.salt = randomBytes(16).toString("hex");
+        updated.hash = await hashPassword(nextPassword, updated.salt);
+        save(updated);
+      } else if (access.failures) {
+        save(updated);
+      }
+      return { access: updated } as const;
+    });
+    if ("error" in result) return respond({ error: result.error }, result.status);
+    const expires = String(Date.now() + SESSION_SECONDS * 1000);
+    const response = respond({ ok: true });
+    sessionCookie(response, expires + "." + sessionSignature(expires, result.access), SESSION_SECONDS);
+    return response;
+  } catch (error) {
+    console.error("Tuition authentication failed", error);
+    return respond({ error: "auth_unavailable" }, 503);
+  }
 }
 
 function storageKey() {
   const key = Buffer.from(process.env.TUITION_STORAGE_KEY ?? "", "hex");
-  if (key.length !== 32) throw new Error("Missing field trip storage key");
+  if (key.length !== 32) throw new Error("Missing tuition storage key");
   return key;
 }
 
@@ -126,7 +213,7 @@ function validateProfile(value: unknown) {
 }
 
 export async function GET(request: NextRequest) {
-  const denied = authorize(request);
+  const denied = await authorize(request);
   if (denied) return denied;
   const { searchParams } = request.nextUrl;
   const student = searchParams.get("student") ?? "";
@@ -168,7 +255,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const denied = authorize(request);
+  const denied = await authorize(request);
   if (denied) return denied;
   const body = await request.json().catch(() => null);
   if (!jsonObject(body) || typeof body.studentId !== "string" || !SAFE_ID.test(body.studentId)) {
