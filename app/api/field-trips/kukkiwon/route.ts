@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import type { DocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { authorize, respond, seal, unseal } from "@/lib/staff-storage";
+import { examGrade, isKukkiwonCandidate } from "@/lib/exam-management";
 import { ACTIVE_EXAM, EXAM_COLLECTION, readState } from "@/lib/exam-management-storage";
 
 export const runtime = "nodejs";
@@ -22,6 +23,7 @@ type Entry = {
 
 type Change =
   | { action: "add"; ids: string[] }
+  | { action: "import-candidates" }
   | { action: "check"; id: string; field: "photoChecked" | "feePaid"; value: boolean }
   | { action: "remove"; id: string };
 
@@ -36,6 +38,7 @@ function parseChange(value: unknown): Change | null {
     && body.ids.length > 0 && body.ids.length <= MAX_STUDENTS && body.ids.every(validId)) {
     return { action: "add", ids: [...new Set<string>(body.ids)] };
   }
+  if (body.action === "import-candidates") return { action: "import-candidates" };
   if (!validId(body.id)) return null;
   if (body.action === "remove") return { action: "remove", id: body.id };
   if (body.action === "check" && (body.field === "photoChecked" || body.field === "feePaid")
@@ -90,24 +93,35 @@ export async function PUT(request: NextRequest) {
       const saved = readEntries(roundDoc);
       let entries = saved.entries;
 
-      if (change.action === "add") {
+      let imported = undefined as { added: number; total: number } | undefined;
+      if (change.action === "add" || change.action === "import-candidates") {
         const enrolled = new Set(entries.map((entry) => entry.id));
-        const ids = change.ids.filter((id) => !enrolled.has(id));
-        if (entries.length + ids.length > MAX_STUDENTS) return { error: "too_many", status: 400 } as const;
-        if (ids.length) {
-          const docs = await transaction.getAll(...ids.map((id) => db.collection("students").doc(id)));
+        const roster = db.collection("students");
+        let docs: DocumentSnapshot[];
+        if (change.action === "import-candidates") {
+          const { grades, profiles } = readState(examDoc);
+          const students = await transaction.get(roster);
+          const candidates = students.docs.filter((doc) =>
+            isKukkiwonCandidate(examGrade(grades, doc.id, doc.data().currentGrade), profiles[doc.id]));
+          docs = candidates.filter((doc) => !enrolled.has(doc.id));
+          imported = { added: docs.length, total: candidates.length };
+        } else {
+          const ids = change.ids.filter((id) => !enrolled.has(id));
+          docs = ids.length ? await transaction.getAll(...ids.map((id) => roster.doc(id))) : [];
           if (docs.some((doc) => !doc.exists)) return { error: "student_missing", status: 409 } as const;
-          entries = [...entries, ...docs.map((doc) => {
-            const student = doc.data();
-            return {
-              id: doc.id,
-              name: String(student?.name ?? "").slice(0, 100),
-              birthDate: String(student?.birthDate ?? "").slice(0, 24),
-              photoChecked: false,
-              feePaid: false,
-            };
-          })];
         }
+
+        if (entries.length + docs.length > MAX_STUDENTS) return { error: "too_many", status: 400 } as const;
+        entries = [...entries, ...docs.map((doc) => {
+          const student = doc.data();
+          return {
+            id: doc.id,
+            name: String(student?.name ?? "").slice(0, 100),
+            birthDate: String(student?.birthDate ?? "").slice(0, 24),
+            photoChecked: false,
+            feePaid: false,
+          };
+        })];
       } else if (change.action === "check") {
         if (!entries.some((entry) => entry.id === change.id)) return { error: "entry_missing", status: 409 } as const;
         entries = entries.map((entry) => entry.id === change.id ? { ...entry, [change.field]: change.value } : entry);
@@ -118,7 +132,7 @@ export async function PUT(request: NextRequest) {
       const revision = saved.revision + 1;
       const linked = linkedEntries(entries, examDoc);
       transaction.set(round, { revision, payload: seal(entries, COLLECTION + ":" + month, revision) });
-      return { entries: linked } as const;
+      return { entries: linked, ...(imported ? { imported } : {}) } as const;
     });
     if ("error" in result) return respond({ error: result.error }, result.status);
     return respond(result);
