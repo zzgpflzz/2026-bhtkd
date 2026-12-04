@@ -23,6 +23,7 @@ import ConsultManagement from "../../components/ConsultManagement";
 import TuitionManagement from "../../components/TuitionManagement";
 import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
 import { STUDENT_PROFILE_API, type StudentProfile } from "../../lib/student-profile";
+import MedalAwards from "../../components/MedalAwards";
 import ExamManagement from "../../components/ExamManagement";
 import FieldTripManagement from "../../components/FieldTripManagement";
 import AwardsCeremony from "../../components/AwardsCeremony";
@@ -115,7 +116,7 @@ export default function AdminPage() {
   const [pwError, setPwError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "contacts" | "consult" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "examManagement">("students");
+  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "contacts" | "consult" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "examManagement" | "medalAwards">("students");
 
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
@@ -886,6 +887,13 @@ export default function AdminPage() {
 
         {activeTab === "fieldTrips" && (
           <FieldTripManagement students={students} onAuthChange={setAuthed} />
+        )}
+
+        {activeTab === "medalAwards" && (
+          <MedalAwards onAuthChange={setAuthed} students={students.map((student) => {
+            const grade = getSchoolGrade(student.birthDate);
+            return { id: student.id, name: student.name, grade: grade.label, gradeOrder: grade.order };
+          })} />
         )}
 
         {activeTab === "awards" && (
