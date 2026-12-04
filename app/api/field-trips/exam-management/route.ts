@@ -101,13 +101,26 @@ export async function PUT(request: NextRequest) {
         }
         state.settings = { month: body.month, colorFee: body.colorFee, blackFee: body.blackFee };
       } else if (body.action === "profile" || body.action === "result") {
-        if (typeof body.studentId !== "string" || !STUDENT_ID.test(body.studentId)
-          || !(await transaction.get(db.collection("students").doc(body.studentId))).exists) {
+        if (typeof body.studentId !== "string" || !STUDENT_ID.test(body.studentId)) {
           return { error: "invalid_student", status: 400 } as const;
         }
+        const student = db.collection("students").doc(body.studentId);
+        const original = await transaction.get(student);
+        if (!original.exists) return { error: "invalid_student", status: 400 } as const;
         if (body.action === "profile") {
           const value = readProfile(body.value);
           if (!value) return { error: "invalid_profile", status: 400 } as const;
+          if (body.grade !== undefined && !validGrade(body.grade)) return { error: "invalid_grade", status: 400 } as const;
+          if (body.grade !== undefined && original.data()?.currentGrade !== body.grade) {
+            if (process.env.VERCEL_ENV === "preview") return { error: "preview_read_only", status: 403 } as const;
+            const color = isColorGrade(body.grade);
+            transaction.update(student, { currentGrade: body.grade, hasBlackBelt: !color, isColorBelt: color });
+            const previous = state.results[body.studentId];
+            if (previous) {
+              if (previous.paid || previous.note) state.results[body.studentId] = { ...previous, result: "대기" };
+              else delete state.results[body.studentId];
+            }
+          }
           state.profiles[body.studentId] = value;
         } else {
           const value = readResult(body.value);
