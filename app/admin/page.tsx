@@ -1265,13 +1265,16 @@ function StudentEditModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-ink/40 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-2 sm:p-4">
       <form
         onSubmit={handleSubmit}
-        className="bg-paper border border-line max-w-2xl w-full p-6 sm:p-8 my-8"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="student-edit-title"
+        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-line bg-paper shadow-2xl sm:max-h-[calc(100dvh-2rem)]"
       >
-        <div className="flex items-center justify-between mb-6">
-          <h3 className="text-lg font-semibold text-ink">학생 기본 정보</h3>
+        <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3 sm:px-6">
+          <h3 id="student-edit-title" className="text-lg font-semibold text-ink">{newStudent ? "새 학생 추가" : "학생 정보 수정"}</h3>
           <button
             type="button"
             onClick={onClose}
@@ -1283,173 +1286,179 @@ function StudentEditModal({
           </button>
         </div>
 
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="학생 이름">
-              <input
-                value={form.name}
-                onChange={(e) => update("name", e.target.value)}
-                className="form-input"
-                placeholder="홍길동"
-              />
-            </Field>
-            <Field label="생년월일 (YYYY-MM-DD)">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={form.birthDate}
-                onChange={(e) => {
-                  const inputValue = e.target.value;
-                  const digitsOnly = inputValue.replace(/\D/g, "").slice(0, 8);
-                  if (digitsOnly.length === 8) {
-                    update(
-                      "birthDate",
-                      `${digitsOnly.slice(0, 4)}-${digitsOnly.slice(4, 6)}-${digitsOnly.slice(6, 8)}`,
-                    );
-                  } else if (
-                    inputValue.includes("-") &&
-                    /^\d{4}-\d{2}-\d{2}$/.test(inputValue)
-                  ) {
-                    update("birthDate", inputValue);
-                  } else {
-                    update("birthDate", inputValue);
-                  }
-                }}
-                onBlur={(e) => {
-                  const digitsOnly = e.target.value.replace(/\D/g, "");
-                  if (digitsOnly.length === 8) {
-                    update(
-                      "birthDate",
-                      `${digitsOnly.slice(0, 4)}-${digitsOnly.slice(4, 6)}-${digitsOnly.slice(6, 8)}`,
-                    );
-                  }
-                }}
-                className="form-input"
-                placeholder="2015-04-12 또는 20150412"
-              />
-              <p className="text-xs text-muted mt-1.5">
-                하이픈 제거된 8자리 숫자가 기본 비밀번호로 사용됩니다
-              </p>
-            </Field>
-          </div>
-
-          <Field label="학생 사진">
-            <div className="flex items-center gap-3">
-              <div className="w-16 h-16 border border-line overflow-hidden flex items-center justify-center">
-                {form.photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={form.photoUrl}
-                    alt=""
-                    className="w-full h-full object-cover"
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-6">
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            <section aria-label="학생 기본 정보" className="min-w-0 space-y-3 rounded-xl border border-line p-4">
+              <h4 className="border-b border-line pb-2 text-sm font-semibold text-ink">학생 기본 정보</h4>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="학생 이름">
+                  <input
+                    value={form.name}
+                    onChange={(e) => update("name", e.target.value)}
+                    className="form-input"
+                    placeholder="홍길동"
                   />
-                ) : (
-                  <ImageIcon
-                    size={20}
-                    strokeWidth={1.5}
-                    className="text-line"
+                </Field>
+                <Field label="생년월일 (YYYY-MM-DD)">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.birthDate}
+                    onChange={(e) => {
+                      const inputValue = e.target.value;
+                      const digitsOnly = inputValue.replace(/\D/g, "").slice(0, 8);
+                      if (digitsOnly.length === 8) {
+                        update(
+                          "birthDate",
+                          `${digitsOnly.slice(0, 4)}-${digitsOnly.slice(4, 6)}-${digitsOnly.slice(6, 8)}`,
+                        );
+                      } else if (
+                        inputValue.includes("-") &&
+                        /^\d{4}-\d{2}-\d{2}$/.test(inputValue)
+                      ) {
+                        update("birthDate", inputValue);
+                      } else {
+                        update("birthDate", inputValue);
+                      }
+                    }}
+                    onBlur={(e) => {
+                      const digitsOnly = e.target.value.replace(/\D/g, "");
+                      if (digitsOnly.length === 8) {
+                        update(
+                          "birthDate",
+                          `${digitsOnly.slice(0, 4)}-${digitsOnly.slice(4, 6)}-${digitsOnly.slice(6, 8)}`,
+                        );
+                      }
+                    }}
+                    className="form-input"
+                    placeholder="2015-04-12 또는 20150412"
                   />
-                )}
+                  <p className="text-xs text-muted mt-1.5">
+                    하이픈 제거된 8자리 숫자가 기본 비밀번호로 사용됩니다
+                  </p>
+                </Field>
               </div>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoUpload}
-                disabled={uploading}
-                className="text-sm"
-              />
-              {uploading && (
-                <span className="text-xs text-muted">업로드 중...</span>
-              )}
-              {form.photoUrl && !uploading && (
-                <button
-                  type="button"
-                  onClick={() => update("photoUrl", "")}
-                  className="text-xs text-point underline"
+
+              <Field label="학생 사진">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line">
+                    {form.photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={form.photoUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImageIcon
+                        size={20}
+                        strokeWidth={1.5}
+                        className="text-line"
+                      />
+                    )}
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    disabled={uploading}
+                    className="max-w-full min-w-0 text-xs"
+                  />
+                  {uploading && (
+                    <span className="text-xs text-muted">업로드 중...</span>
+                  )}
+                  {form.photoUrl && !uploading && (
+                    <button
+                      type="button"
+                      onClick={() => update("photoUrl", "")}
+                      className="text-xs text-point underline"
+                    >
+                      사진 제거
+                    </button>
+                  )}
+                </div>
+              </Field>
+
+              <Field label="구글 리포트 링크 (선택)">
+                <input
+                  type="url"
+                  value={form.googleLink || ""}
+                  onChange={(e) => update("googleLink", e.target.value)}
+                  className="form-input"
+                  placeholder="https://drive.google.com/..."
+                />
+              </Field>
+
+              <Field label="현재 품·급">
+                <select
+                  value={form.currentGrade ?? ""}
+                  onChange={(e) => update("currentGrade", e.target.value as Grade)}
+                  className="form-input"
                 >
-                  사진 제거
-                </button>
-              )}
-            </div>
-            <p className="text-xs text-muted mt-1.5">
-              사진은 Firebase Storage에 저장되며 public URL로 관리됩니다
-            </p>
-          </Field>
-
-          <Field label="구글 리포트 링크 (선택)">
-            <input
-              type="url"
-              value={form.googleLink || ""}
-              onChange={(e) => update("googleLink", e.target.value)}
-              className="form-input"
-              placeholder="https://drive.google.com/..."
-            />
-          </Field>
-
-          <Field label="현재 품·급">
-            <select
-              value={form.currentGrade ?? ""}
-              onChange={(e) => update("currentGrade", e.target.value as Grade)}
-              className="form-input"
-            >
-              <option value="" disabled>미등록</option>
-              {POOM_CATEGORIES.map((category) => (
-                <optgroup key={category} label={category}>
-                  {GRADES_BY_CATEGORY[category].map((grade) => (
-                    <option key={grade} value={grade}>{grade}</option>
+                  <option value="" disabled>미등록</option>
+                  {POOM_CATEGORIES.map((category) => (
+                    <optgroup key={category} label={category}>
+                      {GRADES_BY_CATEGORY[category].map((grade) => (
+                        <option key={grade} value={grade}>{grade}</option>
+                      ))}
+                    </optgroup>
                   ))}
-                </optgroup>
-              ))}
-            </select>
-          </Field>
+                </select>
+              </Field>
 
-          <div className="pt-3 border-t border-line space-y-2">
-            <p className="text-xs font-semibold text-ink-soft mb-2">
-              구분 (admin 전용)
-            </p>
-            <div className="flex gap-6">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={!!form.currentGrade}
-                  checked={form.currentGrade ? !GRADES_BY_CATEGORY.유급.includes(form.currentGrade) : !!form.hasBlackBelt}
-                  onChange={(e) => update("hasBlackBelt", e.target.checked)}
-                  className="w-4 h-4 accent-[#FF0044]"
-                />
-                <span className="text-sm text-ink-soft">유품자</span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={!!form.currentGrade}
-                  checked={form.currentGrade ? GRADES_BY_CATEGORY.유급.includes(form.currentGrade) : !!form.isColorBelt}
-                  onChange={(e) => update("isColorBelt", e.target.checked)}
-                  className="w-4 h-4 accent-[#FF0044]"
-                />
-                <span className="text-sm text-ink-soft">유급자</span>
-              </label>
-            </div>
-          </div>
-          <div className="pt-3 border-t border-line">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.isEnglishName || false}
-                onChange={(e) => update("isEnglishName", e.target.checked)}
-                className="w-4 h-4 accent-[#FF0044]"
-              />
-              <span className="text-sm text-ink-soft">
-                영어 이름 (체크 시 성을 제거하지 않고 풀네임에 '의'를 붙입니다)
-              </span>
-            </label>
+              <div className="pt-3 border-t border-line space-y-2">
+                <p className="text-xs font-semibold text-ink-soft mb-2">
+                  구분 (admin 전용)
+                </p>
+                <div className="flex gap-6">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!!form.currentGrade}
+                      checked={form.currentGrade ? !GRADES_BY_CATEGORY.유급.includes(form.currentGrade) : !!form.hasBlackBelt}
+                      onChange={(e) => update("hasBlackBelt", e.target.checked)}
+                      className="w-4 h-4 accent-[#FF0044]"
+                    />
+                    <span className="text-sm text-ink-soft">유품자</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!!form.currentGrade}
+                      checked={form.currentGrade ? GRADES_BY_CATEGORY.유급.includes(form.currentGrade) : !!form.isColorBelt}
+                      onChange={(e) => update("isColorBelt", e.target.checked)}
+                      className="w-4 h-4 accent-[#FF0044]"
+                    />
+                    <span className="text-sm text-ink-soft">유급자</span>
+                  </label>
+                </div>
+              </div>
+              <div className="pt-3 border-t border-line">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.isEnglishName || false}
+                    onChange={(e) => update("isEnglishName", e.target.checked)}
+                    className="w-4 h-4 accent-[#FF0044]"
+                  />
+                  <span className="text-sm text-ink-soft">
+                    영어 이름 (체크 시 성을 제거하지 않고 풀네임에 '의'를 붙입니다)
+                  </span>
+                </label>
+              </div>
+            </section>
+
+            <section aria-label="보호자 · 등록 · 수강 정보" className="min-w-0 rounded-xl border border-line p-4">
+              <h4 className="mb-3 border-b border-line pb-2 text-sm font-semibold text-ink">보호자 · 등록 · 수강 정보</h4>
+              {details.loading ? <p role="status" className="text-sm text-muted">학생 추가 정보를 불러오는 중이에요.</p>
+                : details.error ? <button type="button" onClick={details.retry} className="text-sm underline">{details.error} 다시 시도</button>
+                : <StudentProfileFields profile={details.profile} onChange={details.setProfile} disabled={saving} />}
+            </section>
           </div>
         </div>
 
-        {details.loading ? <p role="status" className="mt-4 text-sm text-muted">학생 추가 정보를 불러오는 중이에요.</p>
-          : details.error ? <button type="button" onClick={details.retry} className="mt-4 text-sm underline">{details.error} 다시 시도</button>
-          : <div className="mt-4"><StudentProfileFields profile={details.profile} onChange={details.setProfile} disabled={saving} /></div>}
-        {saveError && <p role="alert" className="mt-3 text-sm text-red-700">{saveError}</p>}
-        <div className="flex flex-col sm:flex-row gap-2 justify-end mt-6">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-6">
+          {saveError && <p role="alert" className="mr-auto text-sm text-red-700">{saveError}</p>}
           <button
             type="button"
             onClick={onClose}
