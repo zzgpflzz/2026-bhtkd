@@ -890,7 +890,6 @@ export default function AdminPage() {
               setStudents(updated);
               setSelectedStudent((student) => updated.find((item) => item.id === student?.id) ?? null);
             }}
-            onEditStudent={(student) => setEditingStudent({ ...student, currentGrade: recordedGrade(student) })}
           />
         )}
 
