@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { GRADES_BY_CATEGORY, POOM_CATEGORIES, type Grade, type Student } from "../lib/types";
 import {
-  DEFAULT_PROFILE, DEFAULT_RESULT, KUKKIWON, RESULTS, STATUSES, displayGrade, examGrade, gradeOrder,
-  initialExamState, isColorGrade, nextExamGrade, nextExamMonth, validGrade,
+  DEFAULT_PROFILE, DEFAULT_RESULT, RESULTS, STATUSES, displayGrade, examGrade, gradeOrder,
+  initialExamState, isColorGrade, isKukkiwonCandidate, nextExamGrade, nextExamMonth, validGrade,
   type ExamHistory, type ExamState, type Profile, type Result, type Settings,
 } from "../lib/exam-management";
 
@@ -178,7 +178,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
     && (profiles[student.id] ?? DEFAULT_PROFILE).status === "정상");
   const color = active.filter((student) => student.currentGrade && isColorGrade(student.currentGrade));
   const black = active.filter((student) => student.currentGrade && !isColorGrade(student.currentGrade));
-  const kukkiwon = active.filter((student) => student.currentGrade && KUKKIWON.has(student.currentGrade));
+  const kukkiwon = roster.filter((student) => isKukkiwonCandidate(student.currentGrade, profiles[student.id]));
   const colorRoster = (student: Student) => validGrade(student.currentGrade)
     ? isColorGrade(student.currentGrade)
     : !student.hasBlackBelt;
