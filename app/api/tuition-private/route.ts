@@ -1,9 +1,8 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
-import type { DocumentData, DocumentSnapshot } from "firebase-admin/firestore";
-import { ACTIVE_EXAM, EXAM_COLLECTION, encode as encodeExam, readState as readExamState } from "@/lib/exam-management-storage";
-import { DEFAULT_PROFILE as DEFAULT_EXAM_PROFILE } from "@/lib/exam-management";
+import type { DocumentData } from "firebase-admin/firestore";
+import { TUITION_COLLECTION as COLLECTION, storageKey, seal, unseal, read, write } from "@/lib/tuition-storage";
 import { getAdminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -153,85 +152,25 @@ export async function POST(request: NextRequest) {
   }
 }
 
-function storageKey() {
-  const key = Buffer.from(process.env.TUITION_STORAGE_KEY ?? "", "hex");
-  if (key.length !== 32) throw new Error("Missing tuition storage key");
-  return key;
-}
-
-function seal(value: unknown, scope: string, revision: number) {
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", storageKey(), nonce);
-  cipher.setAAD(Buffer.from(scope + ":" + revision));
-  const data = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
-  return Buffer.concat([nonce, cipher.getAuthTag(), data]).toString("base64");
-}
-
-function unseal(payload: string, scope: string, revision: number): unknown {
-  const data = Buffer.from(payload, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", storageKey(), data.subarray(0, 12));
-  decipher.setAAD(Buffer.from(scope + ":" + revision));
-  decipher.setAuthTag(data.subarray(12, 28));
-  return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8"));
-}
-
-
-const COLLECTION = process.env.VERCEL_ENV === "production" ? "privateTuition" : "privateTuitionPreview";
 const METHODS = ["현금", "은행", "카드", ""] as const;
-const PROFILE_KEYS = ["joinedOn", "guardianName", "guardianPhone", "address", "memo", "fee", "dueDay"] as const;
 const SAFE_ID = /^[\w-]{1,120}$/;
 
 function dataKey(kind: string, studentId: string, month?: string) {
   return kind + "_" + (month ? month + "_" : "") + studentId;
 }
 
-function read(doc: DocumentSnapshot) {
-  const data = doc.data();
-  if (!data) return null;
-  return unseal(data.payload, doc.id, data.revision) as Record<string, unknown>;
-}
-
-function write(id: string, kind: string, value: object, month?: string) {
-  return { kind, ...(month ? { month } : {}), revision: 1, payload: seal(value, id, 1) };
-}
-
 function jsonObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function validateProfile(value: unknown) {
-  if (!jsonObject(value)) return null;
-  const data: Record<string, string> = {};
-  const limits = { joinedOn: 10, guardianName: 100, guardianPhone: 50, address: 500, memo: 3000, fee: 9, dueDay: 2 };
-  for (const key of PROFILE_KEYS) {
-    const field = value[key];
-    if (typeof field !== "string" || field.length > limits[key]) return null;
-    data[key] = field.trim();
-  }
-  if ((data.joinedOn && !/^\d{4}-\d{2}-\d{2}$/.test(data.joinedOn))
-    || !/^\d{0,9}$/.test(data.fee)
-    || (data.dueDay && !/^(?:[1-9]|[12]\d|3[01])$/.test(data.dueDay))) return null;
-  return data;
 }
 
 export async function GET(request: NextRequest) {
   const denied = await authorize(request);
   if (denied) return denied;
   const { searchParams } = request.nextUrl;
-  const student = searchParams.get("student") ?? "";
   const month = searchParams.get("month") ?? "";
   try {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
-    if (SAFE_ID.test(student)) {
-      const [profileDoc, examDoc] = await Promise.all([
-        collection.doc(dataKey("profile", student)).get(),
-        db.collection(EXAM_COLLECTION).doc(ACTIVE_EXAM).get(),
-      ]);
-      const profile = read(profileDoc);
-      const tcon = readExamState(examDoc).profiles[student]?.tcon ?? "";
-      return respond({ profile: profile || tcon ? { ...profile, tcon } : null });
-    }
     if (!PERIOD.test(month)) return respond({ error: "invalid_request" }, 400);
     const [profileDocs, monthDocs, oldDocs] = await Promise.all([
       collection.where("kind", "==", "profile").get(),
@@ -271,35 +210,6 @@ export async function PUT(request: NextRequest) {
   try {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
-    if (body.kind === "profile") {
-      const value = validateProfile(body.profile);
-      if (!value) return respond({ error: "invalid_profile" }, 400);
-      const studentId = body.studentId;
-      const tcon = jsonObject(body.profile) ? body.profile.tcon : undefined;
-      if (tcon !== undefined && (typeof tcon !== "string" || tcon.length > 100)) {
-        return respond({ error: "invalid_tcon" }, 400);
-      }
-      const id = dataKey("profile", studentId);
-      const profileDoc = collection.doc(id);
-      if (typeof tcon !== "string") {
-        await profileDoc.set(write(id, "profile", value));
-        return respond({ profile: value });
-      }
-      const cleaned = tcon.trim();
-      const examDoc = db.collection(EXAM_COLLECTION).doc(ACTIVE_EXAM);
-      await db.runTransaction(async (transaction) => {
-        const saved = await transaction.get(examDoc);
-        const state = readExamState(saved);
-        const profile = state.profiles[studentId] ?? DEFAULT_EXAM_PROFILE;
-        if (profile.tcon !== cleaned) {
-          state.profiles[studentId] = { ...profile, tcon: cleaned };
-          const revision = (saved.data()?.revision ?? 0) + 1;
-          transaction.set(examDoc, encodeExam(state, ACTIVE_EXAM, revision));
-        }
-        transaction.set(profileDoc, write(id, "profile", value));
-      });
-      return respond({ profile: { ...value, tcon: cleaned } });
-    }
     const month = body.month;
     if (body.kind !== "payment" || typeof month !== "string" || !PERIOD.test(month)) {
       return respond({ error: "invalid_request" }, 400);
