@@ -153,6 +153,7 @@ export async function POST(request: NextRequest) {
 }
 
 const METHODS = ["현금", "은행", "카드", ""] as const;
+const MANUAL_ID = /^manual-[0-9a-f-]{36}$/;
 const SAFE_ID = /^[\w-]{1,120}$/;
 
 function dataKey(kind: string, studentId: string, month?: string) {
@@ -188,12 +189,16 @@ export async function GET(request: NextRequest) {
       const profile = read(doc);
       return [doc.id.slice("profile_".length), { fee: profile?.fee, dueDay: profile?.dueDay }];
     }));
-    const payments = Object.fromEntries(monthDocs.docs.map((doc) =>
-      [doc.id.slice(("payment_" + month + "_").length), read(doc)]));
+    const payments = Object.fromEntries(monthDocs.docs
+      .filter((doc) => doc.data().kind === "payment")
+      .map((doc) => [doc.id.slice(("payment_" + month + "_").length), read(doc)]));
+    const manual = Object.fromEntries(monthDocs.docs
+      .filter((doc) => doc.data().kind === "manual")
+      .map((doc) => [doc.id.slice(("manual_" + month + "_").length), read(doc)]));
     const previous = Object.fromEntries(Array.from(legacy, ([id, value]) => [id, {
       paid: value.isPaid === true, fee: value.amount, dueDate: value.dueDate, paidOn: value.paidDate,
     }]));
-    return respond({ profiles, payments, previous });
+    return respond({ profiles, payments, previous, manual });
   } catch (error) {
     console.error("Private tuition read failed", error);
     return respond({ error: "read_failed" }, 500);
@@ -211,9 +216,22 @@ export async function PUT(request: NextRequest) {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
     const month = body.month;
-    if (body.kind !== "payment" || typeof month !== "string" || !PERIOD.test(month)) {
+    if (typeof month !== "string" || !PERIOD.test(month)) {
       return respond({ error: "invalid_request" }, 400);
     }
+    if (body.kind === "manual") {
+      if (!MANUAL_ID.test(body.studentId) || typeof body.name !== "string"
+        || !body.name.trim() || body.name.length > 100 || typeof body.fee !== "string"
+        || !/^\d{1,9}$/.test(body.fee) || typeof body.dueDay !== "string"
+        || (body.dueDay && !/^(?:[1-9]|[12]\d|3[01])$/.test(body.dueDay))) {
+        return respond({ error: "invalid_manual" }, 400);
+      }
+      const manual = { name: body.name.trim(), fee: body.fee, dueDay: body.dueDay };
+      const id = dataKey("manual", body.studentId, month);
+      await collection.doc(id).set(write(id, "manual", manual, month));
+      return respond({ manual });
+    }
+    if (body.kind !== "payment") return respond({ error: "invalid_request" }, 400);
     const update: { paid?: boolean; method?: string; paidOn?: string } = {};
     if (typeof body.paid === "boolean") update.paid = body.paid;
     if (typeof body.method === "string" && METHODS.some((method) => method === body.method)) update.method = body.method;
@@ -230,13 +248,19 @@ export async function PUT(request: NextRequest) {
     }
     if (update.paid === false) update.paidOn = "";
     if (Object.keys(update).length === 0) return respond({ error: "invalid_payment" }, 400);
-    const id = dataKey("payment", body.studentId, month);
+    const studentId = body.studentId;
+    const id = dataKey("payment", studentId, month);
     const doc = collection.doc(id);
     const payment = await db.runTransaction(async (transaction) => {
+      if (MANUAL_ID.test(studentId)) {
+        const manual = await transaction.get(collection.doc(dataKey("manual", studentId, month)));
+        if (!manual.exists) return null;
+      }
       const next = { ...read(await transaction.get(doc)), ...update };
       transaction.set(doc, write(id, "payment", next, month));
       return next;
     });
+    if (!payment) return respond({ error: "entry_missing" }, 404);
     return respond({ payment });
   } catch (error) {
     console.error("Private tuition write failed", error);
