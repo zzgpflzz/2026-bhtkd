@@ -7,6 +7,7 @@ import { GripVertical, Pencil, ArrowLeft, User, Calendar, Award, Phone, MessageS
 const MENU_ITEMS = [
   { id: "students", icon: User, label: "학생 관리" },
   { id: "examManagement", icon: ClipboardList, label: "심사 관리" },
+  { id: "kukkiwon", icon: Award, label: "국기원 관리" },
   { id: "vehicle", icon: Calendar, label: "차량 관리" },
   { id: "attendance", icon: Award, label: "출석체크" },
   { id: "contacts", icon: Phone, label: "학부모 연락처" },
