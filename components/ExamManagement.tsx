@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { GRADES_BY_CATEGORY, POOM_CATEGORIES, type Grade, type Student } from "../lib/types";
 import {
-  DEFAULT_PROFILE, DEFAULT_RESULT, KUKKIWON, RESULTS, STATUSES, displayGrade, gradeOrder,
+  DEFAULT_PROFILE, DEFAULT_RESULT, KUKKIWON, RESULTS, STATUSES, displayGrade, examGrade, gradeOrder,
   initialExamState, isColorGrade, nextExamGrade, nextExamMonth, validGrade,
   type ExamHistory, type ExamState, type Profile, type Result, type Settings,
 } from "../lib/exam-management";
@@ -23,14 +23,12 @@ const ERRORS: Record<string, string> = {
   grade_changed: "학생 명단이나 급수가 바뀌었어요. 페이지를 새로고침한 후 다시 확인해 주세요.",
   finish_current_round: "현재 회차에 입력한 결과가 있어요. 회차를 완료한 후 심사월을 바꿀 수 있어요.",
   already_completed: "이미 완료한 심사월이에요. 완료 이력에서 확인해 주세요.",
-  preview_read_only: "미리보기에서는 예시 화면에서 급수 변경과 완료를 확인할 수 있어요.",
   invalid_roster: "심사 대상 명단을 확인해 주세요.",
 };
 
-export default function ExamManagement({ students, onAuthChange, onStudentsChanged, demo = false }: {
+export default function ExamManagement({ students, onAuthChange, demo = false }: {
   students: Student[];
   onAuthChange: (authenticated: boolean) => void;
-  onStudentsChanged: (grades: Record<string, Student["currentGrade"]>) => Promise<void>;
   demo?: boolean;
 }) {
   const [round, setRound] = useState<Round | null>(() => demo ? { state: initialExamState(), revision: 0, historyMonths: [] } : null);
@@ -98,9 +96,13 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
         const id = String(change.studentId);
         state.profiles[id] = change.value as Profile;
         const previous = state.results[id];
-        if (previous && validGrade(change.grade) && students.find((student) => student.id === id)?.currentGrade !== change.grade) {
-          if (previous.paid || previous.note) state.results[id] = { ...previous, result: "대기" };
-          else delete state.results[id];
+        if (validGrade(change.grade)) {
+          const prior = examGrade(state.grades, id, students.find((student) => student.id === id)?.currentGrade);
+          state.grades[id] = change.grade;
+          if (previous && prior !== change.grade) {
+            if (previous.paid || previous.note) state.results[id] = { ...previous, result: "대기" };
+            else delete state.results[id];
+          }
         }
       } else if (change.action === "result") {
         state.results[String(change.studentId)] = change.value as Result;
@@ -113,6 +115,9 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
             next: nextExamGrade(grade), fee: isColorGrade(grade) ? state.settings.colorFee : state.settings.blackFee,
           }];
         });
+        for (const row of rows) {
+          state.grades[row.id] = row.result === "합격" && row.next ? row.next : row.grade;
+        }
         setDemoHistory((previous) => ({ ...previous, [state.settings.month]: { settings: state.settings, rows, completedAt: new Date().toISOString() } }));
         historyMonths = [...historyMonths, state.settings.month].sort().reverse();
         state.settings = { ...state.settings, month: nextExamMonth(state.settings.month) };
@@ -162,8 +167,10 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
     </div>
   );
 
-  const { settings, profiles, results } = round.state;
-  const roster = [...students].sort((a, b) => {
+  const { settings, profiles, results, grades } = round.state;
+  const roster = students.map((student) => ({
+    ...student, currentGrade: examGrade(grades, student.id, student.currentGrade),
+  })).sort((a, b) => {
     const order = (student: Student) => validGrade(student.currentGrade) ? gradeOrder(student.currentGrade) : 999;
     return order(a) - order(b) || a.name.localeCompare(b.name, "ko");
   });
@@ -186,11 +193,6 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
       + (waiting ? " 대기 상태 " + waiting + "명은 승급하지 않습니다." : ""))) return;
     if (await save({ action: "complete", grades: Object.fromEntries(active.map((s) => [s.id, s.currentGrade])) })) {
       setMessage("심사를 완료하고 다음 회차를 열었어요.");
-      const promoted = Object.fromEntries(active.flatMap((student) => {
-        const next = student.currentGrade ? nextExamGrade(student.currentGrade) : null;
-        return next && results[student.id]?.result === "합격" ? [[student.id, next]] : [];
-      }));
-      try { await onStudentsChanged(promoted); } catch { setError("학생 급수 화면을 다시 불러와 주세요."); }
     }
   }
 
@@ -206,6 +208,7 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
         <button type="button" disabled={busy || !active.length} onClick={complete}
           className="rounded bg-ink px-4 py-2 text-sm text-paper disabled:opacity-50">심사 완료</button>
       </div>
+      <p className="text-sm text-muted">학생 관리에서 명단을 불러옵니다. 여기서 수정한 급수와 승급 결과는 심사 관리에만 반영됩니다.</p>
       <SettingsForm key={settings.month + ":" + settings.colorFee + ":" + settings.blackFee}
         initial={settings} busy={busy} onSave={(value) => save({ action: "settings", ...value })} />
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -293,10 +296,6 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
           const studentId = profileStudent.id;
           if (!await save({ action: "profile", studentId, value, grade })) return;
           setProfileStudent(null);
-          if (grade && grade !== profileStudent.currentGrade) {
-            try { await onStudentsChanged({ [studentId]: grade }); }
-            catch { setError("학생 급수 화면을 다시 불러와 주세요."); }
-          }
         }} />}
       {resultStudent && <NoteForm initial={results[resultStudent.id]?.note ?? ""} student={resultStudent}
         busy={busy} onClose={() => setResultStudent(null)} onSave={async (note) => {
@@ -401,19 +400,16 @@ function NoteForm({ initial, student, busy, onClose, onSave }: {
 }
 
 export function ExamManagementDemo() {
-  const [students, setStudents] = useState<Student[]>([
+  const students: Student[] = [
     { id: "demo-1", name: "예시 원생 A", birthDate: "2017-03-01", currentGrade: "8급" },
     { id: "demo-2", name: "예시 원생 B", birthDate: "2016-05-02", currentGrade: "1급" },
     { id: "demo-3", name: "예시 원생 C", birthDate: "2015-01-03", currentGrade: "2품 8급" },
     { id: "demo-4", name: "예시 원생 D", birthDate: "2014-09-04", currentGrade: "2품 24급" },
-  ]);
+  ];
   return (
     <main className="space-y-4 bg-paper p-5 text-ink">
       <p className="rounded border border-line px-3 py-2 text-sm text-muted">예시 학생으로 체험하는 미리보기예요. 입력한 내용은 이 화면에서만 표시됩니다.</p>
-      <ExamManagement demo students={students} onAuthChange={() => {}}
-        onStudentsChanged={async (grades) => setStudents((previous) =>
-          previous.map((student) => ({ ...student, currentGrade: grades[student.id] ?? student.currentGrade })),
-        )} />
+      <ExamManagement demo students={students} onAuthChange={() => {}} />
     </main>
   );
 }
