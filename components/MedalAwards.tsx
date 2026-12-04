@@ -268,7 +268,7 @@ export default function MedalAwards({ students, onAuthChange }: {
             </button>
           ))}
         </div>
-        {view !== "overview" && <p className="text-xs text-muted">아직 지급하지 않은 트로피부터 메달 3칸을 표시해요.</p>
+        {view !== "overview" && <p className="text-xs text-muted">아직 지급하지 않은 트로피부터 메달 3칸을 표시해요.</p>}
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-paper p-3">
