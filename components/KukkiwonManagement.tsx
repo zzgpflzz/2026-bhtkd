@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, RefreshCw, X } from "lucide-react";
+import { Download, Plus, RefreshCw, X } from "lucide-react";
 import type { Student } from "../lib/types";
 
 const API = "/api/field-trips/kukkiwon";
@@ -9,6 +9,7 @@ const EVEN_MONTHS = [2, 4, 6, 8, 10, 12];
 type Entry = { id: string; name: string; birthDate: string; tcon: string; photoChecked: boolean; feePaid: boolean };
 type Change =
   | { action: "add"; ids: string[] }
+  | { action: "import-candidates" }
   | { action: "check"; id: string; field: "photoChecked" | "feePaid"; value: boolean }
   | { action: "remove"; id: string };
 
@@ -37,6 +38,7 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState(false);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const ready = round?.key === key;
   const entries = ready ? round.entries : [];
   const latest = new Map(students.map((student) => [student.id, student]));
@@ -73,6 +75,7 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
     if (!ready || busy) return false;
     setBusy(true);
     setError("");
+    setMessage("");
     try {
       const response = await fetch(url, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
@@ -87,8 +90,12 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
           : result.error === "entry_missing" ? "다른 직원이 이 학생을 명단에서 제외했어요."
           : "명단을 저장하지 못했어요. 다시 시도해 주세요.");
       }
-      const { entries } = await response.json() as { entries: Entry[] };
+      const { entries, imported } = await response.json() as { entries: Entry[]; imported?: { added: number; total: number } };
       setRound({ key, entries });
+      if (imported) {
+        setMessage(imported.added ? "국기원 대상자 " + imported.added + "명을 추가했어요."
+          : imported.total ? "현재 국기원 대상자가 모두 이 회차에 등록돼 있어요." : "심사 관리에 국기원 대상자가 없어요.");
+      }
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "저장하지 못했어요.");
@@ -103,6 +110,7 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
     setMonth(nextMonth);
     setPicker(false);
     setError("");
+    setMessage("");
   }
 
   return (
@@ -127,10 +135,16 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
             <RefreshCw size={14} /> 새로고침
           </button>
         </div>
-        <button type="button" disabled={!ready || busy} onClick={() => setPicker(true)}
-          className="inline-flex items-center gap-1 rounded bg-ink px-3 py-2 text-sm text-paper disabled:opacity-50">
-          <Plus size={16} /> 학생 관리에서 추가
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={!ready || busy} onClick={() => void save({ action: "import-candidates" })}
+            className="inline-flex items-center gap-1 rounded bg-ink px-3 py-2 text-sm text-paper disabled:opacity-50">
+            <Download size={16} /> 심사 관리 대상자 가져오기
+          </button>
+          <button type="button" disabled={!ready || busy} onClick={() => { setMessage(""); setPicker(true); }}
+            className="inline-flex items-center gap-1 rounded border border-line px-3 py-2 text-sm disabled:opacity-50">
+            <Plus size={16} /> 학생 관리에서 추가
+          </button>
+        </div>
       </div>
 
       <dl className="grid grid-cols-3 gap-2">
@@ -143,6 +157,7 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
         </div>)}
       </dl>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {message && <p role="status" className="text-sm text-ink">{message}</p>
 
       <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">
         <table className="w-full min-w-[615px] whitespace-nowrap text-left text-sm">
