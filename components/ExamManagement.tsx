@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import type { Student } from "../lib/types";
 import {
   DEFAULT_PROFILE, DEFAULT_RESULT, KUKKIWON, RESULTS, STATUSES, displayGrade, gradeOrder,
-  isColorGrade, nextExamGrade, nextExamMonth, validGrade,
+  initialExamState, isColorGrade, nextExamGrade, nextExamMonth, validGrade,
   type ExamHistory, type ExamState, type Profile, type Result, type Settings,
 } from "../lib/exam-management";
 
@@ -26,13 +26,15 @@ const ERRORS: Record<string, string> = {
   invalid_roster: "심사 대상 명단을 확인해 주세요.",
 };
 
-export default function ExamManagement({ students, onAuthChange, onStudentsChanged, onEditStudent }: {
+export default function ExamManagement({ students, onAuthChange, onStudentsChanged, onEditStudent, demo = false }: {
   students: Student[];
   onAuthChange: (authenticated: boolean) => void;
-  onStudentsChanged: () => Promise<void>;
+  onStudentsChanged: (grades: Record<string, Student["currentGrade"]>) => Promise<void>;
+  demo?: boolean;
   onEditStudent: (student: Student) => void;
 }) {
-  const [round, setRound] = useState<Round | null>(null);
+  const [round, setRound] = useState<Round | null>(() => demo ? { state: initialExamState(), revision: 0, historyMonths: [] } : null);
+  const [demoHistory, setDemoHistory] = useState<Record<string, ExamHistory>>({});
   const [view, setView] = useState<View>("color");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -45,6 +47,7 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
   const [history, setHistory] = useState<ExamHistory | null>(null);
 
   useEffect(() => {
+    if (demo) return;
     const controller = new AbortController();
     fetch(API, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
@@ -57,10 +60,10 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
         if (!controller.signal.aborted) setError("심사 기록을 불러오지 못했어요.");
       });
     return () => controller.abort();
-  }, [retry, onAuthChange]);
+  }, [retry, onAuthChange, demo]);
 
   useEffect(() => {
-    if (!historyMonth) return;
+    if (!historyMonth || demo) return;
     const controller = new AbortController();
     fetch(API + "?history=" + encodeURIComponent(historyMonth), { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
@@ -73,10 +76,47 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
         if (!controller.signal.aborted) setError("완료 이력을 불러오지 못했어요.");
       });
     return () => controller.abort();
-  }, [historyMonth, onAuthChange]);
+  }, [historyMonth, onAuthChange, demo]);
 
   async function save(change: Record<string, unknown>) {
     if (!round || busy) return false;
+    if (demo) {
+      const state = structuredClone(round.state);
+      let historyMonths = round.historyMonths;
+      if (change.action === "settings") {
+        const { month, colorFee, blackFee } = change as unknown as Settings;
+        if (month !== state.settings.month && Object.keys(state.results).length) {
+          setError(ERRORS.finish_current_round);
+          return false;
+        }
+        if (historyMonths.includes(month)) {
+          setError(ERRORS.already_completed);
+          return false;
+        }
+        state.settings = { month, colorFee, blackFee };
+      } else if (change.action === "profile") {
+        state.profiles[String(change.studentId)] = change.value as Profile;
+      } else if (change.action === "result") {
+        state.results[String(change.studentId)] = change.value as Result;
+      } else if (change.action === "complete") {
+        const rows = active.flatMap((student) => {
+          const grade = student.currentGrade;
+          if (!grade) return [];
+          return [{
+            ...(state.results[student.id] ?? DEFAULT_RESULT), id: student.id, name: student.name, grade,
+            next: nextExamGrade(grade), fee: isColorGrade(grade) ? state.settings.colorFee : state.settings.blackFee,
+          }];
+        });
+        setDemoHistory((previous) => ({ ...previous, [state.settings.month]: { settings: state.settings, rows, completedAt: new Date().toISOString() } }));
+        historyMonths = [...historyMonths, state.settings.month].sort().reverse();
+        state.settings = { ...state.settings, month: nextExamMonth(state.settings.month) };
+        state.results = {};
+      }
+      setError("");
+      setMessage("");
+      setRound({ state, revision: round.revision + 1, historyMonths });
+      return true;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -137,7 +177,11 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
       + (waiting ? " 대기 상태 " + waiting + "명은 승급하지 않습니다." : ""))) return;
     if (await save({ action: "complete", grades: Object.fromEntries(active.map((s) => [s.id, s.currentGrade])) })) {
       setMessage("심사를 완료하고 다음 회차를 열었어요.");
-      try { await onStudentsChanged(); } catch { setError("학생 급수 화면을 다시 불러와 주세요."); }
+      const promoted = Object.fromEntries(active.flatMap((student) => {
+        const next = student.currentGrade ? nextExamGrade(student.currentGrade) : null;
+        return next && results[student.id]?.result === "합격" ? [[student.id, next]] : [];
+      }));
+      try { await onStudentsChanged(promoted); } catch { setError("학생 급수 화면을 다시 불러와 주세요."); }
     }
   }
 
@@ -177,7 +221,11 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
       {view === "history" ? (
         <div className="space-y-3">
           <label className="text-sm">심사월 <select className="form-input ml-2" value={historyMonth}
-            onChange={(event) => { setHistory(null); setHistoryMonth(event.target.value); }}>
+            onChange={(event) => {
+              const month = event.target.value;
+              setHistory(demo ? demoHistory[month] ?? null : null);
+              setHistoryMonth(month);
+            }}>
             <option value="">회차 선택</option>
             {round.historyMonths.map((month) => <option key={month}>{month}</option>)}
           </select></label>
@@ -221,7 +269,7 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
                 <Cell>{profile.status}</Cell><Cell>{profile.acquiredOn || "—"}</Cell><Cell>{profile.registeredOn || "—"}</Cell>
                 <Cell><div className="flex gap-3">
                   <button className="underline" type="button" onClick={() => setProfileStudent(student)}>심사 정보 수정</button>
-                  <button className="underline" type="button" onClick={() => onEditStudent(student)}>급수 수정</button>
+                  {!demo && <button className="underline" type="button" onClick={() => onEditStudent(student)}>급수 수정</button>}
                 </div></Cell>
               </>}
             </tr>;
@@ -321,4 +369,22 @@ function NoteForm({ initial, student, busy, onClose, onSave }: {
       <textarea rows={3} maxLength={500} className="form-input mt-1 w-full" value={note} onChange={(event) => setNote(event.target.value)} />
     </label>
   </EditPanel>;
+}
+
+export function ExamManagementDemo() {
+  const [students, setStudents] = useState<Student[]>([
+    { id: "demo-1", name: "예시 원생 A", birthDate: "2017-03-01", currentGrade: "8급" },
+    { id: "demo-2", name: "예시 원생 B", birthDate: "2016-05-02", currentGrade: "1급" },
+    { id: "demo-3", name: "예시 원생 C", birthDate: "2015-01-03", currentGrade: "2품 8급" },
+    { id: "demo-4", name: "예시 원생 D", birthDate: "2014-09-04", currentGrade: "2품 24급" },
+  ]);
+  return (
+    <main className="space-y-4 bg-paper p-5 text-ink">
+      <p className="rounded border border-line px-3 py-2 text-sm text-muted">예시 학생으로 체험하는 미리보기예요. 입력한 내용은 이 화면에서만 표시됩니다.</p>
+      <ExamManagement demo students={students} onAuthChange={() => {}} onEditStudent={() => {}}
+        onStudentsChanged={async (grades) => setStudents((previous) =>
+          previous.map((student) => ({ ...student, currentGrade: grades[student.id] ?? student.currentGrade })),
+        )} />
+    </main>
+  );
 }
