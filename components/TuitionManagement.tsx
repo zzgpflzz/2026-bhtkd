@@ -9,7 +9,11 @@ const API = "/api/tuition-private";
 const METHODS = ["현금", "은행", "카드"] as const;
 const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
 type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string };
+type ManualCharge = { name: string; fee: string; dueDay: string };
+type ManualEdit = ManualCharge & { id: string };
+
 type TuitionData = {
+  manual: Record<string, ManualCharge>;
   profiles: Record<string, Pick<StudentProfile, "fee" | "dueDay">>;
   payments: Record<string, Payment>;
   previous: Record<string, { paid: boolean; fee?: number; dueDate?: string; paidOn?: string }>;
@@ -184,6 +188,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const [month, setMonth] = useState(() => todayInSeoul().slice(0, 7));
   const [sort, setSort] = useState<{ column: SortColumn; descending: boolean }>({ column: "name", descending: false });
   const [filter, setFilter] = useState<PaymentFilter>("all");
+  const [manualEdit, setManualEdit] = useState<ManualEdit | null>(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -197,6 +202,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
     const paid = payment?.paid ?? previous?.paid ?? false;
     return {
       id: student.id,
+      manual: false,
       name: student.name,
       dueDate: formatDueDate(month, profile?.dueDay, previous?.dueDate),
       amount: profile?.fee ? Number(profile.fee) : previous?.fee,
@@ -205,6 +211,17 @@ export default function TuitionManagement({ students }: { students: Student[] })
       method: payment?.method ?? "",
     };
   }) : [];
+  if (data) {
+    for (const [id, charge] of Object.entries(data.manual)) {
+      const payment = data.payments[id];
+      const paid = payment?.paid ?? false;
+      rows.push({
+        id, manual: true, name: charge.name, amount: Number(charge.fee),
+        dueDate: formatDueDate(month, charge.dueDay, undefined), paid,
+        paidOn: paid ? payment?.paidOn ?? "" : "", method: payment?.method ?? "",
+      });
+    }
+  }
   const paidCount = rows.filter((row) => row.paid).length;
   const visible = rows.filter((row) =>
     (filter === "all" || row.paid === (filter === "paid"))
@@ -245,6 +262,29 @@ export default function TuitionManagement({ students }: { students: Student[] })
     }
   }
 
+  async function saveManual(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!data || !manualEdit || busy) return;
+    setBusy(true);
+    setError("");
+    const id = manualEdit.id || "manual-" + crypto.randomUUID();
+    try {
+      const response = await fetch(API, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "manual", month, studentId: id, name: manualEdit.name, fee: manualEdit.fee, dueDay: manualEdit.dueDay }),
+      });
+      if (response.status === 401) return server.refresh();
+      if (!response.ok) throw new Error("Save failed");
+      const { manual } = await response.json() as { manual: ManualCharge };
+      server.replace({ ...data, manual: { ...data.manual, [id]: manual } });
+      setManualEdit(null);
+    } catch {
+      setError("직접 등록한 원비를 저장하지 못했어요. 입력값을 확인해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function sortHeader(label: string, column: SortColumn) {
     const active = sort.column === column;
     return (
@@ -267,7 +307,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
             <label className="block text-xs font-medium text-ink-soft">
               조회 월
               <input type="month" value={month} disabled={busy} className="form-input mt-1 block"
-                onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setError(""); } }} />
+                onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setManualEdit(null); setError(""); } }} />
             </label>
             <label className="block text-xs font-medium text-ink-soft">
               학생 검색
@@ -287,8 +327,36 @@ export default function TuitionManagement({ students }: { students: Student[] })
               ))}
             </div>
           </div>
-          <PasswordSettings refresh={server.refresh} />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy || !data} onClick={() => {
+              setError(""); setManualEdit({ id: "", name: "", fee: "", dueDay: "" });
+            }} className="self-start rounded bg-ink px-3 py-2 text-sm text-paper disabled:opacity-50">직접 원비 추가</button>
+            <PasswordSettings refresh={server.refresh} />
+          </div>
         </div>
+        {manualEdit && data && (
+          <form onSubmit={saveManual} className="space-y-3 rounded-xl border border-line bg-paper p-4">
+            <h2 className="text-sm font-semibold">{month} {manualEdit.id ? "직접 등록 원비 수정" : "직접 원비 추가"}</h2>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-sm text-ink-soft">표시 이름
+                <input required maxLength={100} value={manualEdit.name} placeholder="예) 김백호 줄넘기"
+                  onChange={(event) => setManualEdit({ ...manualEdit, name: event.target.value })} className="form-input mt-1 w-full" />
+              </label>
+              <label className="text-sm text-ink-soft">교육비 (원)
+                <input required type="number" min="0" max="999999999" step="1" value={manualEdit.fee}
+                  onChange={(event) => setManualEdit({ ...manualEdit, fee: event.target.value })} className="form-input mt-1 w-full" />
+              </label>
+              <label className="text-sm text-ink-soft">납부일 (일)
+                <input type="number" min="1" max="31" step="1" value={manualEdit.dueDay}
+                  onChange={(event) => setManualEdit({ ...manualEdit, dueDay: event.target.value })} className="form-input mt-1 w-full" />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={busy} onClick={() => setManualEdit(null)} className="rounded border border-line px-3 py-2 text-sm">취소</button>
+              <button type="submit" disabled={busy} className="rounded bg-ink px-3 py-2 text-sm text-paper disabled:opacity-50">저장</button>
+            </div>
+          </form>
+        )}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         {data && (
           <div className="rounded-xl border border-line">
@@ -308,7 +376,14 @@ export default function TuitionManagement({ students }: { students: Student[] })
                 <tbody>
                   {visible.map((row) => (
                     <tr key={row.id} className="hover:bg-line-soft">
-                      <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">{row.name}</th>
+                      <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">
+                        {row.manual ? (
+                          <button type="button" disabled={busy} className="underline underline-offset-2"
+                            aria-label={row.name + " 직접 등록 원비 수정"}
+                            onClick={() => { setError(""); setManualEdit({ id: row.id, ...data.manual[row.id] }); }}>{row.name}</button>
+                        ) : row.name}
+                        {row.manual && <span className="ml-2 rounded bg-line-soft px-1.5 py-0.5 text-[10px] text-muted">직접 등록</span>}
+                      </th>
                       <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate}</td>
                       <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
                         {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
