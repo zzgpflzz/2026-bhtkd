@@ -885,11 +885,6 @@ export default function AdminPage() {
           <ExamManagement
             students={students}
             onAuthChange={setAuthed}
-            onStudentsChanged={async () => {
-              const updated = await loadStudents(true);
-              setStudents(updated);
-              setSelectedStudent((student) => updated.find((item) => item.id === student?.id) ?? null);
-            }}
           />
         )}
 
