@@ -4,7 +4,7 @@ import { authorize, respond } from "@/lib/staff-storage";
 import { TUITION_COLLECTION, read, write } from "@/lib/tuition-storage";
 import { ACTIVE_EXAM, EXAM_COLLECTION, encode as encodeExam, readState as readExam } from "@/lib/exam-management-storage";
 import { DEFAULT_PROFILE as DEFAULT_EXAM_PROFILE, validGrade } from "@/lib/exam-management";
-import { EMPTY_STUDENT_PROFILE, STUDENT_PROFILE_FIELDS, type StudentProfile } from "@/lib/student-profile";
+import { EMPTY_STUDENT_PROFILE, ENROLLMENT_STATUSES, enrollmentStatus, STUDENT_PROFILE_FIELDS, type StudentProfile } from "@/lib/student-profile";
 import type { Student } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -47,6 +47,8 @@ function parseStudent(value: unknown): Student | null {
 function parseProfile(value: unknown): StudentProfile | null {
   if (!object(value)) return null;
   const profile = { ...EMPTY_STUDENT_PROFILE };
+  if (value.status !== undefined && !ENROLLMENT_STATUSES.some((status) => status === value.status)) return null;
+  profile.status = enrollmentStatus(value.status);
   for (const { key, maxLength } of STUDENT_PROFILE_FIELDS) {
     const field = value[key];
     if (typeof field !== "string" || field.length > maxLength) return null;
@@ -62,16 +64,28 @@ export async function GET(request: NextRequest) {
   const denied = authorize(request);
   if (denied) return denied;
   const id = request.nextUrl.searchParams.get("student") ?? "";
-  if (!ID.test(id)) return respond({ error: "invalid_student" }, 400);
+  const list = request.nextUrl.searchParams.get("index") === "1";
+  if (!list && !ID.test(id)) return respond({ error: "invalid_student" }, 400);
   try {
     const db = getAdminDb();
+    if (list) {
+      const documents = await db.collection(TUITION_COLLECTION).where("kind", "==", "profile").get();
+      const profiles = Object.fromEntries(documents.docs.map((doc) => {
+        const profile = read(doc);
+        return [doc.id.slice("profile_".length), {
+          status: enrollmentStatus(profile?.status),
+          guardianName: typeof profile?.guardianName === "string" ? profile.guardianName : "",
+        }];
+      }));
+      return respond({ profiles });
+    }
     const [profileDoc, examDoc] = await Promise.all([
       db.collection(TUITION_COLLECTION).doc("profile_" + id).get(),
       db.collection(EXAM_COLLECTION).doc(ACTIVE_EXAM).get(),
     ]);
     const profile = read(profileDoc);
     const tcon = readExam(examDoc).profiles[id]?.tcon ?? "";
-    return respond({ profile: { ...EMPTY_STUDENT_PROFILE, ...profile, tcon } });
+    return respond({ profile: { ...EMPTY_STUDENT_PROFILE, ...profile, status: enrollmentStatus(profile?.status), tcon } });
   } catch (error) {
     console.error("Student profile read failed", error);
     return respond({ error: "read_failed" }, 500);
@@ -93,8 +107,11 @@ export async function PUT(request: NextRequest) {
     const profileDoc = db.collection(TUITION_COLLECTION).doc("profile_" + student.id);
     const examDoc = db.collection(EXAM_COLLECTION).doc(ACTIVE_EXAM);
     const { tcon, ...profile } = privateProfile;
-    await db.runTransaction(async (transaction) => {
+    const requestedStatus = body?.profile?.status;
+    const status = await db.runTransaction(async (transaction) => {
       const saved = await transaction.get(examDoc);
+      const previousProfile = requestedStatus === undefined ? read(await transaction.get(profileDoc)) : null;
+      const status = requestedStatus === undefined ? enrollmentStatus(previousProfile?.status) : profile.status;
       const state = readExam(saved);
       const examProfile = state.profiles[student.id] ?? DEFAULT_EXAM_PROFILE;
       if (examProfile.tcon !== tcon) {
@@ -103,9 +120,10 @@ export async function PUT(request: NextRequest) {
         transaction.set(examDoc, encodeExam(state, ACTIVE_EXAM, revision));
       }
       transaction.set(studentDoc, student, { merge: true });
-      transaction.set(profileDoc, write(profileDoc.id, "profile", profile));
+      transaction.set(profileDoc, write(profileDoc.id, "profile", { ...profile, status }));
+      return status;
     });
-    return respond({ student, profile: privateProfile });
+    return respond({ student, profile: { ...privateProfile, status } });
   } catch (error) {
     console.error("Student profile save failed", error);
     return respond({ error: "write_failed" }, 500);

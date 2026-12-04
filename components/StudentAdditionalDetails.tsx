@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EMPTY_STUDENT_PROFILE, STUDENT_PROFILE_API, STUDENT_PROFILE_FIELDS, type StudentProfile } from "../lib/student-profile";
+import { EMPTY_STUDENT_PROFILE, ENROLLMENT_STATUSES, STUDENT_PROFILE_API, STUDENT_PROFILE_FIELDS, type StudentProfile } from "../lib/student-profile";
 import type { Student } from "../lib/types";
 
 const won = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
@@ -85,7 +85,10 @@ export function StudentAdditionalDetails({ student }: { student: Student }) {
   const { profile, loading, error, retry } = useStudentProfile(student);
   return (
     <section className="mt-4 space-y-3 rounded-xl border border-line bg-line-soft/40 p-3 sm:p-4">
-      <h3 className="text-sm font-semibold text-ink">보호자 · 등록 · 수강 정보</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-ink">보호자 · 등록 · 수강 정보</h3>
+        {!loading && !error && <span className="rounded-full border border-line bg-paper px-2 py-0.5 text-xs font-medium text-ink">{profile.status}</span>}
+      </div>
       {loading ? <p role="status" className="text-sm text-muted">불러오는 중이에요.</p>
         : error ? <button type="button" className="text-sm underline" onClick={retry}>{error} 다시 시도</button>
         : <dl className="grid gap-2 text-sm sm:grid-cols-2">
@@ -111,6 +114,12 @@ export function StudentProfileFields({ profile, onChange, disabled }: {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-x-3 gap-y-2 sm:grid-cols-2">
       <legend className="sr-only">보호자 · 등록 · 수강 정보</legend>
+      <label className="block text-sm text-ink-soft">재원 상태
+        <select className="form-input mt-1 w-full" value={profile.status}
+          onChange={(event) => onChange({ ...profile, status: event.target.value as StudentProfile["status"] })}>
+          {ENROLLMENT_STATUSES.map((status) => <option key={status}>{status}</option>)}
+        </select>
+      </label>
       {STUDENT_PROFILE_FIELDS.map((field) => {
         const { key, label, type, maxLength } = field;
         const classes = "form-input mt-1 w-full";

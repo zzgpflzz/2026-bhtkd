@@ -22,7 +22,7 @@ import ParentContact from "../../components/ParentContact";
 import ConsultManagement from "../../components/ConsultManagement";
 import TuitionManagement from "../../components/TuitionManagement";
 import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
-import { STUDENT_PROFILE_API, type StudentProfile } from "../../lib/student-profile";
+import { ENROLLMENT_STATUSES, STUDENT_PROFILE_API, enrollmentStatus, type EnrollmentStatus, type StudentProfile, type StudentProfileSummary } from "../../lib/student-profile";
 import MedalAwards from "../../components/MedalAwards";
 import KukkiwonManagement from "../../components/KukkiwonManagement";
 import ExamManagement from "../../components/ExamManagement";
@@ -103,6 +103,10 @@ const GRADE_FILTER_OPTIONS = [
 ] as const;
 type GradeFilterType = (typeof GRADE_FILTER_OPTIONS)[number];
 
+function searchName(value: string) {
+  return value.normalize("NFC").replace(/\s+/g, "").toLocaleLowerCase("ko");
+}
+
 const CURRENT_GRADES = new Set<Grade>(Object.values(GRADES_BY_CATEGORY).flat());
 
 function getRecordedGrade(student: Student, latestPassed?: Exam): Grade | undefined {
@@ -121,6 +125,10 @@ export default function AdminPage() {
 
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<EnrollmentStatus | "전체">("재원");
+  const [profileIndex, setProfileIndex] = useState<Record<string, StudentProfileSummary> | null>(null);
+  const [profileIndexError, setProfileIndexError] = useState(false);
+  const [profileIndexRetry, setProfileIndexRetry] = useState(0);
   const [gradeFilter, setGradeFilter] = useState<GradeFilterType>("전체");
   const [sortBy, setSortBy] = useState<"name" | "age">("age");
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -183,6 +191,27 @@ export default function AdminPage() {
     }
   }, [authed]);
 
+  useEffect(() => {
+    if (!authed || activeTab !== "students") return;
+    const controller = new AbortController();
+    setProfileIndexError(false);
+    fetch(STUDENT_PROFILE_API + "?index=1", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (response.status === 401) {
+          clearStudentProfileCache();
+          setProfileIndex(null);
+          setAuthed(false);
+          return;
+        }
+        if (!response.ok) throw new Error("Student search index unavailable");
+        const { profiles } = await response.json() as { profiles: Record<string, StudentProfileSummary> };
+        if (!controller.signal.aborted) setProfileIndex(profiles);
+      })
+      .catch(() => { if (!controller.signal.aborted) setProfileIndexError(true); });
+    return () => controller.abort();
+  }, [activeTab, authed, profileIndexRetry]);
+
   const [authPending, setAuthPending] = useState(false);
 
   const handleAuth = async (e: React.FormEvent) => {
@@ -214,6 +243,9 @@ export default function AdminPage() {
 
   const handleLogout = async () => {
     clearStudentProfileCache();
+    setProfileIndex(null);
+    setSearch("");
+    setStatusFilter("재원");
     try {
       await Promise.allSettled(["/api/field-trips", "/api/tuition-private"].map((url) =>
         fetch(url, {
@@ -228,14 +260,19 @@ export default function AdminPage() {
     setAuthed(false);
   };
 
+  const query = searchName(search);
+  const studentStatus = (student: Student) => enrollmentStatus(profileIndex?.[student.id]?.status);
+  const guardianName = (student: Student) => profileIndex?.[student.id]?.guardianName || student.parentName || "";
+
   const filtered = students
     .filter((s) => {
-      const nameMatch = s.name
-        .toLowerCase()
-        .includes(search.toLowerCase().trim());
+      const nameMatch = searchName(s.name).includes(query)
+        || searchName(guardianName(s)).includes(query)
+        || searchName(s.parentName ?? "").includes(query);
       const { label } = getSchoolGrade(s.birthDate);
       const gradeMatch = gradeFilter === "전체" || label === gradeFilter;
-      return nameMatch && gradeMatch;
+      const statusMatch = !!profileIndex && (statusFilter === "전체" || studentStatus(s) === statusFilter);
+      return nameMatch && gradeMatch && statusMatch;
     })
     .sort((a, b) => {
       if (sortBy === "name") {
@@ -263,6 +300,16 @@ export default function AdminPage() {
     if (!response.ok) throw new Error("학생 정보를 저장하지 못했어요. 입력값을 확인해 주세요.");
     const { student: saved, profile: savedProfile } = await response.json() as { student: Student; profile: StudentProfile };
     rememberStudentProfile(saved.id, savedProfile);
+    setProfileIndex((previous) => previous && {
+      ...previous, [saved.id]: { status: savedProfile.status, guardianName: savedProfile.guardianName },
+    });
+    if (savedProfile.status !== "재원") {
+      setSelectedForCertificate((previous) => {
+        const next = new Set(previous);
+        next.delete(saved.id);
+        return next;
+      });
+    }
     setStudents((previous) => previous.some((item) => item.id === saved.id)
       ? previous.map((item) => item.id === saved.id ? { ...item, ...saved } : item)
       : [...previous, saved]);
@@ -702,15 +749,27 @@ export default function AdminPage() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="이름으로 검색"
+                    aria-label="학생 또는 보호자 이름 검색"
+                    placeholder="학생 또는 보호자 이름 검색"
                     className="flex-1 bg-transparent outline-none text-sm placeholder:text-muted"
                   />
                 </div>
+                <div className="flex flex-wrap items-center gap-1 border-b border-line px-3 py-2" aria-label="재원 상태 필터">
+                  {(["전체", ...ENROLLMENT_STATUSES] as const).map((status) => (
+                    <button key={status} type="button" aria-pressed={statusFilter === status}
+                      onClick={() => { setStatusFilter(status); setSelectedForCertificate(new Set()); }}
+                      className={`rounded px-2 py-1 text-xs ${statusFilter === status ? "bg-ink text-paper" : "text-ink-soft hover:bg-line-soft"}`}>
+                      {status}
+                    </button>
+                  ))}
+                </div>
+                {profileIndexError && <button type="button" className="px-4 py-2 text-xs text-red-700 underline"
+                  onClick={() => setProfileIndexRetry((value) => value + 1)}>재원 상태와 보호자 검색 정보를 불러오지 못했어요. 다시 시도</button>}
                 <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
                   {filtered.length === 0 ? (
                     <div className="p-8 text-center text-muted text-sm">
-                      {students.length === 0
-                        ? "아직 등록된 학생이 없습니다. 새 학생을 추가해주세요."
+                      {!profileIndex ? (profileIndexError ? "학생 상태를 표시할 수 없어요." : "학생 상태를 불러오는 중이에요.")
+                        : students.length === 0 ? "아직 등록된 학생이 없습니다. 새 학생을 추가해주세요."
                         : "검색 결과가 없습니다."}
                     </div>
                   ) : (
@@ -752,12 +811,18 @@ export default function AdminPage() {
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <div className="font-semibold text-ink text-sm">
+                              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
                                 {s.name}
+                                {studentStatus(s) !== "재원" && <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-soft">{studentStatus(s)}</span>}
                               </div>
                               <div className="text-xs text-muted">
                                 {s.birthDate} · {recordedGrade(s) ?? "품·급 미등록"}
                               </div>
+                              {query && (guardianName(s) || s.parentName) && (
+                                <div className="mt-0.5 text-xs font-medium text-ink-soft">
+                                  보호자 {searchName(guardianName(s)).includes(query) ? guardianName(s) : s.parentName || guardianName(s)}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </button>
@@ -835,6 +900,7 @@ export default function AdminPage() {
                 <StudentDetail
                   student={selectedStudent}
                   currentGrade={recordedGrade(selectedStudent)}
+                  status={studentStatus(selectedStudent)}
                   onEditStudent={() =>
                     setEditingStudent({ ...selectedStudent, currentGrade: recordedGrade(selectedStudent) })
                   }
@@ -952,6 +1018,7 @@ export default function AdminPage() {
 function StudentDetail({
   student,
   currentGrade,
+  status,
   onEditStudent,
   onDeleteStudent,
   onAddExam,
@@ -960,6 +1027,7 @@ function StudentDetail({
 }: {
   student: Student;
   currentGrade?: Grade;
+  status: EnrollmentStatus;
   onEditStudent: () => void;
   onDeleteStudent: (id: string) => Promise<void>;
   onAddExam: () => void;
@@ -991,12 +1059,12 @@ function StudentDetail({
             >
               <Edit3 size={12} /> 수정
             </button>
-            <button
+            {status === "재원" && <button
               onClick={() => onDeleteStudent(student.id)}
               className="text-xs px-3 py-1.5 border border-line text-muted hover:border-point hover:text-point inline-flex items-center gap-1 transition"
             >
               <Trash2 size={12} /> 삭제
-            </button>
+            </button>}
           </div>
         </div>
         <div className="flex gap-6">
