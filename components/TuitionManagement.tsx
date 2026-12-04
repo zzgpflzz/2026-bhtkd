@@ -3,15 +3,14 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Student } from "../lib/types";
+import type { StudentProfile } from "../lib/student-profile";
 
 const API = "/api/tuition-private";
 const METHODS = ["현금", "은행", "카드"] as const;
 const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
-const PROFILE = { joinedOn: "", guardianName: "", guardianPhone: "", address: "", memo: "", fee: "", dueDay: "", tcon: "" };
-type Profile = typeof PROFILE;
 type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string };
 type TuitionData = {
-  profiles: Record<string, Pick<Profile, "fee" | "dueDay">>;
+  profiles: Record<string, Pick<StudentProfile, "fee" | "dueDay">>;
   payments: Record<string, Payment>;
   previous: Record<string, { paid: boolean; fee?: number; dueDate?: string; paidOn?: string }>;
 };
@@ -86,127 +85,6 @@ function PrivateSection({ status, refresh, children }: { status: string; refresh
   if (status === "error") return <button type="button" onClick={refresh} className="text-sm underline">불러오지 못했어요. 다시 시도</button>;
   if (status === "loading") return <p role="status" className="text-sm text-muted">불러오는 중이에요.</p>;
   return children;
-}
-
-export function PrivateStudentProfile({ studentId }: { studentId: string }) {
-  const server = useProtectedData<{ profile: Profile | null }>("?student=" + encodeURIComponent(studentId));
-  const [unlockOpen, setUnlockOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const profile = { ...PROFILE, ...server.data?.profile };
-  const details = [
-    ["입관 날짜", profile.joinedOn],
-    ["보호자 이름", profile.guardianName],
-    ["보호자 전화번호", profile.guardianPhone],
-    ["월 수강료", profile.fee ? WON.format(Number(profile.fee)) : ""],
-    ["매월 납부일", profile.dueDay ? "매월 " + profile.dueDay + "일" : ""],
-    ["티콘 아이디", profile.tcon],
-    ["주소", profile.address],
-    ["메모 사항", profile.memo],
-  ];
-
-  return (
-    <section className="mt-4 space-y-3 border-t border-line pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-ink">보호자 · 등록 · 수강 정보</h3>
-        {server.status === "ready" && !editing && (
-          <button type="button" className="rounded border border-line px-3 py-1.5 text-sm" onClick={() => {
-            setSaved(false);
-            setEditing(true);
-          }}>추가 정보 수정</button>
-        )}
-        {server.status === "locked" && !unlockOpen && (
-          <button type="button" className="rounded border border-line px-3 py-1.5 text-sm"
-            onClick={() => setUnlockOpen(true)}>보호 정보 잠금 해제</button>
-        )}
-      </div>
-      {(server.status !== "locked" || unlockOpen) && (
-        <PrivateSection status={server.status} refresh={server.refresh}>
-          {server.data && (editing ? (
-            <ProfileFields studentId={studentId} initial={profile} refresh={server.refresh}
-              onCancel={() => setEditing(false)}
-              onSaved={(value) => {
-                server.replace({ profile: value });
-                setEditing(false);
-                setSaved(true);
-              }} />
-          ) : (
-            <dl className="grid grid-cols-1 gap-x-5 gap-y-3 text-sm sm:grid-cols-2">
-              {details.map(([label, value], index) => (
-                <div key={label} className={index >= 6 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                  <dt className="text-xs text-muted">{label}</dt>
-                  <dd className="mt-0.5 whitespace-pre-wrap break-words text-ink">{value || "—"}</dd>
-                </div>
-              ))}
-            </dl>
-          ))}
-        </PrivateSection>
-      )}
-      {saved && <p role="status" className="text-sm text-muted">학생 추가 정보를 저장했어요.</p>}
-    </section>
-  );
-}
-
-function ProfileFields({ studentId, initial, refresh, onSaved, onCancel }: {
-  studentId: string; initial: Profile; refresh: () => void;
-  onSaved: (profile: Profile) => void; onCancel: () => void;
-}) {
-  const [form, setForm] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const fields = [
-    { key: "joinedOn", label: "입관 날짜", type: "date" },
-    { key: "tcon", label: "티콘 아이디", type: "text", maxLength: 100 },
-    { key: "guardianName", label: "보호자 이름", type: "text", maxLength: 100 },
-    { key: "guardianPhone", label: "보호자 전화번호", type: "tel", maxLength: 50 },
-    { key: "address", label: "주소", type: "text", maxLength: 500 },
-    { key: "fee", label: "월 수강료 (원)", type: "number", min: 0, max: 999999999 },
-    { key: "dueDay", label: "매월 납부일 (일)", type: "number", min: 1, max: 31 },
-  ] as const;
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage("");
-    try {
-      const response = await fetch(API, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "profile", studentId, profile: form }),
-      });
-      if (response.status === 401) return refresh();
-      if (!response.ok) throw new Error("저장하지 못했어요.");
-      const { profile } = await response.json() as { profile: Profile };
-      onSaved(profile);
-    } catch {
-      setMessage("저장하지 못했어요. 입력값을 확인한 뒤 다시 시도해 주세요.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={save} className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        {fields.map(({ key, label, ...attributes }) => (
-          <label key={key} className="text-sm text-ink-soft">
-            {label}
-            <input {...attributes} value={form[key]} className="form-input mt-1 w-full"
-              onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
-          </label>
-        ))}
-      </div>
-      <label className="block text-sm text-ink-soft">
-        메모 사항
-        <textarea rows={3} maxLength={3000} value={form.memo} className="form-input mt-1 w-full"
-          onChange={(event) => setForm({ ...form, memo: event.target.value })} />
-      </label>
-      <div className="flex items-center justify-end gap-3">
-        {message && <span role="status" className="text-sm text-muted">{message}</span>}
-        <button type="button" disabled={busy} onClick={onCancel} className="rounded border border-line px-4 py-2 text-sm">취소</button>
-        <button type="submit" disabled={busy} className="rounded bg-ink px-4 py-2 text-sm text-paper">저장</button>
-      </div>
-    </form>
-  );
 }
 
 function PasswordSettings({ refresh }: { refresh: () => void }) {
