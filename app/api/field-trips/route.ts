@@ -1,47 +1,12 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_SECONDS, respond, equal, sign, authorize, sessionCookie, seal, unseal } from "@/lib/staff-storage";
 import { getAdminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const COOKIE = "bhtkd-staff-admin-session";
-const SESSION_SECONDS = 8 * 60 * 60;
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_BYTES = 750_000;
-
-function respond(body: unknown, status = 200) {
-  return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
-}
-
-function equal(a: string, b: string) {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-function sign(value: string, secret: string) {
-  return createHmac("sha256", secret).update(value).digest("hex");
-}
-
-function authorize(request: NextRequest) {
-  const secret = process.env.FIELD_TRIPS_ADMIN_PASSWORD;
-  if (!secret || secret.length < 20) return respond({ error: "setup_required" }, 503);
-  const [expires, signature] = (request.cookies.get(COOKIE)?.value ?? "").split(".");
-  if (!signature || !(Number(expires) > Date.now()) || !equal(sign(expires, secret), signature)) {
-    return respond({ error: "login_required" }, 401);
-  }
-}
-
-function sessionCookie(response: NextResponse, value: string, maxAge: number) {
-  response.cookies.set(COOKIE, value, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/api/field-trips",
-    maxAge,
-  });
-}
 
 export async function POST(request: NextRequest) {
   const secret = process.env.FIELD_TRIPS_ADMIN_PASSWORD;
@@ -60,28 +25,6 @@ export async function POST(request: NextRequest) {
   const response = respond({ ok: true });
   sessionCookie(response, expires + "." + sign(expires, secret), SESSION_SECONDS);
   return response;
-}
-
-function storageKey() {
-  const key = Buffer.from(process.env.FIELD_TRIPS_STORAGE_KEY ?? "", "hex");
-  if (key.length !== 32) throw new Error("Missing field trip storage key");
-  return key;
-}
-
-function seal(events: unknown, month: string, revision: number) {
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", storageKey(), nonce);
-  cipher.setAAD(Buffer.from(month + ":" + revision));
-  const data = Buffer.concat([cipher.update(JSON.stringify(events), "utf8"), cipher.final()]);
-  return Buffer.concat([nonce, cipher.getAuthTag(), data]).toString("base64");
-}
-
-function unseal(payload: string, month: string, revision: number): unknown {
-  const data = Buffer.from(payload, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", storageKey(), data.subarray(0, 12));
-  decipher.setAAD(Buffer.from(month + ":" + revision));
-  decipher.setAuthTag(data.subarray(12, 28));
-  return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8"));
 }
 
 function documentFor(request: NextRequest) {
