@@ -128,7 +128,7 @@ export async function PUT(request: NextRequest) {
         for (const student of students.docs) {
           const value = student.data();
           const grade = examGrade(state.grades, student.id, value.currentGrade);
-          if (!grade || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상") continue;
+          if (!grade || grade === "4품" || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상") continue;
           if (body.grades[student.id] !== grade) return { error: "grade_changed", status: 409 } as const;
           rows.push({
             ...(state.results[student.id] ?? DEFAULT_RESULT), id: student.id, name: String(value.name ?? ""),
