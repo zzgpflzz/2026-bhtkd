@@ -271,7 +271,7 @@ export default function AdminPage() {
         || searchName(s.parentName ?? "").includes(query);
       const { label } = getSchoolGrade(s.birthDate);
       const gradeMatch = gradeFilter === "전체" || label === gradeFilter;
-      const statusMatch = !profileIndex || statusFilter === "전체" || studentStatus(s) === statusFilter;
+      const statusMatch = !!profileIndex && (statusFilter === "전체" || studentStatus(s) === statusFilter);
       return nameMatch && gradeMatch && statusMatch;
     })
     .sort((a, b) => {
@@ -768,8 +768,8 @@ export default function AdminPage() {
                 <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
                   {filtered.length === 0 ? (
                     <div className="p-8 text-center text-muted text-sm">
-                      {students.length === 0
-                        ? "아직 등록된 학생이 없습니다. 새 학생을 추가해주세요."
+                      {!profileIndex ? (profileIndexError ? "학생 상태를 표시할 수 없어요." : "학생 상태를 불러오는 중이에요.")
+                        : students.length === 0 ? "아직 등록된 학생이 없습니다. 새 학생을 추가해주세요."
                         : "검색 결과가 없습니다."}
                     </div>
                   ) : (
