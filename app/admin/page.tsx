@@ -20,7 +20,9 @@ import VehicleManagement from "../../components/VehicleManagement";
 import AttendanceWithTabs from "../../components/AttendanceWithTabs";
 import ParentContact from "../../components/ParentContact";
 import ConsultManagement from "../../components/ConsultManagement";
-import TuitionManagement, { PrivateStudentProfile } from "../../components/TuitionManagement";
+import TuitionManagement from "../../components/TuitionManagement";
+import { StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
+import { STUDENT_PROFILE_API, type StudentProfile } from "../../lib/student-profile";
 import ExamManagement from "../../components/ExamManagement";
 import FieldTripManagement from "../../components/FieldTripManagement";
 import AwardsCeremony from "../../components/AwardsCeremony";
@@ -247,30 +249,22 @@ export default function AdminPage() {
 
   const recordedGrade = (student: Student) => getRecordedGrade(student, latestPassedByStudent.get(student.id));
 
-  const handleSaveStudent = async (s: Student) => {
-    const prevStudents = [...students];
-    const idx = students.findIndex((st) => st.id === s.id);
-    const optimisticList =
-      idx >= 0
-        ? students.map((st) => (st.id === s.id ? s : st))
-        : [...students, s];
-
-    setStudents(optimisticList);
+  const handleSaveStudent = async (student: Student, profile: StudentProfile) => {
+    const response = await fetch(STUDENT_PROFILE_API, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ student, profile }),
+    });
+    if (response.status === 401) throw new Error("관리자 로그인이 만료됐어요. 다시 로그인해 주세요.");
+    if (response.status === 403) throw new Error("미리보기에서는 입력 화면을 확인할 수 있어요. 실제 학생 기록은 운영 사이트에서 저장됩니다.");
+    if (!response.ok) throw new Error("학생 정보를 저장하지 못했어요. 입력값을 확인해 주세요.");
+    const { student: saved } = await response.json() as { student: Student };
+    setStudents((previous) => previous.some((item) => item.id === saved.id)
+      ? previous.map((item) => item.id === saved.id ? { ...item, ...saved } : item)
+      : [...previous, saved]);
+    setSelectedStudent((previous) => previous?.id === saved.id ? { ...previous, ...saved } : saved);
     setEditingStudent(null);
-    if (selectedStudent?.id === s.id) {
-      setSelectedStudent(s);
-    }
-
-    try {
-      const updatedList = await upsertStudent(s);
-      if (Array.isArray(updatedList)) {
-        setStudents(updatedList);
-      }
-    } catch (error) {
-      console.error("❌ Save student error:", error);
-      setStudents(prevStudents);
-      alert("학생 저장에 실패했습니다: " + String(error));
-    }
+    void loadStudents(true);
   };
 
   const handleDeleteStudent = async (id: string) => {
@@ -907,7 +901,9 @@ export default function AdminPage() {
 
         {editingStudent && (
           <StudentEditModal
+            key={editingStudent.id}
             student={editingStudent}
+            newStudent={!students.some((student) => student.id === editingStudent.id)}
             onClose={() => setEditingStudent(null)}
             onSave={handleSaveStudent}
           />
@@ -1050,7 +1046,7 @@ function StudentDetail({
             )}
           </div>
         </div>
-        <PrivateStudentProfile key={student.id} studentId={student.id} />
+        <StudentAdditionalDetails key={student.id} student={student} />
 
         <div className="mt-4 pt-4 border-t border-line">
           <a
@@ -1211,15 +1207,20 @@ function StudentDetail({
 // ─────────────────────────────────────────────
 function StudentEditModal({
   student,
+  newStudent,
   onClose,
   onSave,
 }: {
   student: Student;
+  newStudent: boolean;
   onClose: () => void;
-  onSave: (s: Student) => Promise<void>;
+  onSave: (s: Student, profile: StudentProfile) => Promise<void>;
 }) {
   const [form, setForm] = useState<Student>(student);
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const details = useStudentProfile(student, newStudent);
 
   const update = <K extends keyof Student>(key: K, value: Student[K]) =>
     setForm((p) => ({ ...p, [key]: value }));
@@ -1249,13 +1250,18 @@ function StudentEditModal({
       alert("이름과 생년월일은 필수 항목입니다.");
       return;
     }
-    const currentGrade = form.currentGrade;
-    if (!currentGrade) {
-      await onSave(form);
-      return;
+    if (saving || uploading || details.loading || details.error) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const currentGrade = form.currentGrade;
+      const isColorBelt = currentGrade ? GRADES_BY_CATEGORY.유급.includes(currentGrade) : undefined;
+      await onSave(isColorBelt === undefined ? form : { ...form, hasBlackBelt: !isColorBelt, isColorBelt }, details.profile);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "학생 정보를 저장하지 못했어요.");
+    } finally {
+      setSaving(false);
     }
-    const isColorBelt = GRADES_BY_CATEGORY.유급.includes(currentGrade);
-    await onSave({ ...form, hasBlackBelt: !isColorBelt, isColorBelt });
   };
 
   return (
@@ -1269,6 +1275,7 @@ function StudentEditModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="p-1.5 hover:bg-line-soft"
             aria-label="닫기"
           >
@@ -1438,19 +1445,25 @@ function StudentEditModal({
           </div>
         </div>
 
+        {details.loading ? <p role="status" className="mt-4 text-sm text-muted">학생 추가 정보를 불러오는 중이에요.</p>
+          : details.error ? <button type="button" onClick={details.retry} className="mt-4 text-sm underline">{details.error} 다시 시도</button>
+          : <div className="mt-4"><StudentProfileFields profile={details.profile} onChange={details.setProfile} disabled={saving} /></div>}
+        {saveError && <p role="alert" className="mt-3 text-sm text-red-700">{saveError}</p>}
         <div className="flex flex-col sm:flex-row gap-2 justify-end mt-6">
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="px-4 py-2.5 border border-line text-ink-soft hover:border-ink hover:text-ink"
           >
             취소
           </button>
           <button
             type="submit"
+            disabled={saving || uploading || details.loading || !!details.error}
             className="px-5 py-2.5 bg-ink hover:bg-ink/85 text-paper font-semibold inline-flex items-center justify-center gap-2 transition"
           >
-            <Save size={16} /> 저장하기
+            <Save size={16} /> {saving ? "저장 중" : "저장하기"}
           </button>
         </div>
       </form>
