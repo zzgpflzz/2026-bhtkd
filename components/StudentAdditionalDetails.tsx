@@ -37,18 +37,18 @@ export function useStudentProfile(student: Student, newStudent = false) {
 export function StudentAdditionalDetails({ student }: { student: Student }) {
   const { profile, loading, error, retry } = useStudentProfile(student);
   return (
-    <section className="mt-4 space-y-3 border-t border-line pt-4">
+    <section className="mt-4 space-y-3 rounded-xl border border-line bg-line-soft/40 p-3 sm:p-4">
       <h3 className="text-sm font-semibold text-ink">보호자 · 등록 · 수강 정보</h3>
       {loading ? <p role="status" className="text-sm text-muted">불러오는 중이에요.</p>
         : error ? <button type="button" className="text-sm underline" onClick={retry}>{error} 다시 시도</button>
-        : <dl className="grid gap-x-5 gap-y-3 text-sm sm:grid-cols-2">
+        : <dl className="grid gap-2 text-sm sm:grid-cols-2">
           {STUDENT_PROFILE_FIELDS.map(({ key, label }) => {
             const raw = profile[key];
             const value = !raw ? "—" : key === "fee" ? won.format(Number(raw))
               : key === "dueDay" ? "매월 " + raw + "일" : raw;
-            return <div key={key} className={key === "memo" || key === "address" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-              <dt className="text-xs text-muted">{label}</dt>
-              <dd className="mt-0.5 whitespace-pre-wrap break-words text-ink">{value}</dd>
+            return <div key={key} className={"min-w-0 rounded-lg border border-line bg-paper px-3 py-2 " + (key === "memo" || key === "address" ? "sm:col-span-2" : "")}>
+              <dt className="text-xs font-medium text-ink-soft">{label}</dt>
+              <dd className={"mt-1 whitespace-pre-wrap break-words " + (raw ? "font-medium text-ink" : "text-muted")}>{value}</dd>
             </div>;
           })}
         </dl>}
@@ -62,15 +62,15 @@ export function StudentProfileFields({ profile, onChange, disabled }: {
   disabled: boolean;
 }) {
   return (
-    <fieldset disabled={disabled} className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
-      <legend className="pr-2 text-sm font-semibold text-ink">보호자 · 등록 · 수강 정보</legend>
+    <fieldset disabled={disabled} className="grid min-w-0 gap-x-3 gap-y-2 sm:grid-cols-2">
+      <legend className="sr-only">보호자 · 등록 · 수강 정보</legend>
       {STUDENT_PROFILE_FIELDS.map((field) => {
         const { key, label, type, maxLength } = field;
         const classes = "form-input mt-1 w-full";
         return <label key={key} className={"block text-sm text-ink-soft " + (key === "address" || key === "memo" ? "sm:col-span-2" : "")}>
           {label}{key === "fee" ? " (원)" : key === "dueDay" ? " (일)" : ""}
           {type === "textarea" ? (
-            <textarea className={classes} rows={3} maxLength={maxLength} value={profile[key]}
+            <textarea className={classes} rows={2} maxLength={maxLength} value={profile[key]}
               onChange={(event) => onChange({ ...profile, [key]: event.target.value })} />
           ) : (
             <input className={classes} type={type} value={profile[key]} maxLength={maxLength}
