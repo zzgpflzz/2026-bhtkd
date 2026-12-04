@@ -360,6 +360,7 @@ export default function AdminPage() {
           }
         }
 
+        if (currentGrade === "4품") throw new Error(student.name + " 학생의 4품에는 자동 승급 급수가 없습니다.");
         const targetGrade = getNextGrade(currentGrade);
 
         // 유효하지 않은 급수 확인 (GRADES 배열에 없으면 오류)
@@ -1959,6 +1960,7 @@ function GradeSelector({
     if (v.startsWith("1품")) return "1품";
     if (v.startsWith("2품")) return "2품";
     if (v.startsWith("3품")) return "3품";
+    if (v === "4품") return "4품";
     return "유급";
   };
 

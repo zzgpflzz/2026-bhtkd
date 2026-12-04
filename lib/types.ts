@@ -1,5 +1,5 @@
 // 학생 및 심사 결과 데이터 타입 정의
-export type PoomCategory = "유급" | "1품" | "2품" | "3품";
+export type PoomCategory = "유급" | "1품" | "2품" | "3품" | "4품";
 
 export type Grade =
   // 유급 (9급~1급)
@@ -53,7 +53,8 @@ export type Grade =
   | "3품 30급"
   | "3품 32급"
   | "3품 34급"
-  | "3품 36급";
+  | "3품 36급"
+  | "4품";
 
 // 하위 호환용
 export type CurrentGrade = Grade;
@@ -98,6 +99,7 @@ export const GRADES_BY_CATEGORY: Record<PoomCategory, Grade[]> = {
     "3품 34급",
     "3품 36급",
   ],
+  "4품": ["4품"],
 };
 
 export interface BasicSkillRating {
@@ -153,7 +155,7 @@ export const CURRENT_GRADES: Grade[] = Object.values(GRADES_BY_CATEGORY).flat();
 export const TARGET_GRADES: Grade[] = Object.values(GRADES_BY_CATEGORY).flat();
 export const GRADES: Grade[] = Object.values(GRADES_BY_CATEGORY).flat();
 
-export const POOM_CATEGORIES: PoomCategory[] = ["유급", "1품", "2품", "3품"];
+export const POOM_CATEGORIES: PoomCategory[] = ["유급", "1품", "2품", "3품", "4품"];
 
 export const RATING_GUIDE: Record<number, string> = {
   5: "매우 뛰어남",
