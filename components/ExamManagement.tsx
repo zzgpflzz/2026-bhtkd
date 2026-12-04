@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { Student } from "../lib/types";
+import { GRADES_BY_CATEGORY, POOM_CATEGORIES, type Grade, type Student } from "../lib/types";
 import {
   DEFAULT_PROFILE, DEFAULT_RESULT, KUKKIWON, RESULTS, STATUSES, displayGrade, gradeOrder,
   initialExamState, isColorGrade, nextExamGrade, nextExamMonth, validGrade,
@@ -12,7 +12,7 @@ import {
 const API = "/api/field-trips/exam-management";
 const won = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
 const VIEWS = [
-  ["color", "유급자 심사"], ["black", "유품자 심사"], ["roster", "원생관리"],
+  ["color", "유급자 심사"], ["black", "유품자 심사"],
   ["kukkiwon", "국기원 대상자"], ["history", "완료 이력"],
 ] as const;
 type View = typeof VIEWS[number][0];
@@ -23,15 +23,15 @@ const ERRORS: Record<string, string> = {
   grade_changed: "학생 명단이나 급수가 바뀌었어요. 페이지를 새로고침한 후 다시 확인해 주세요.",
   finish_current_round: "현재 회차에 입력한 결과가 있어요. 회차를 완료한 후 심사월을 바꿀 수 있어요.",
   already_completed: "이미 완료한 심사월이에요. 완료 이력에서 확인해 주세요.",
+  preview_read_only: "미리보기에서는 예시 화면에서 급수 변경과 완료를 확인할 수 있어요.",
   invalid_roster: "심사 대상 명단을 확인해 주세요.",
 };
 
-export default function ExamManagement({ students, onAuthChange, onStudentsChanged, onEditStudent, demo = false }: {
+export default function ExamManagement({ students, onAuthChange, onStudentsChanged, demo = false }: {
   students: Student[];
   onAuthChange: (authenticated: boolean) => void;
   onStudentsChanged: (grades: Record<string, Student["currentGrade"]>) => Promise<void>;
   demo?: boolean;
-  onEditStudent: (student: Student) => void;
 }) {
   const [round, setRound] = useState<Round | null>(() => demo ? { state: initialExamState(), revision: 0, historyMonths: [] } : null);
   const [demoHistory, setDemoHistory] = useState<Record<string, ExamHistory>>({});
@@ -95,7 +95,13 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
         }
         state.settings = { month, colorFee, blackFee };
       } else if (change.action === "profile") {
-        state.profiles[String(change.studentId)] = change.value as Profile;
+        const id = String(change.studentId);
+        state.profiles[id] = change.value as Profile;
+        const previous = state.results[id];
+        if (previous && validGrade(change.grade) && students.find((student) => student.id === id)?.currentGrade !== change.grade) {
+          if (previous.paid || previous.note) state.results[id] = { ...previous, result: "대기" };
+          else delete state.results[id];
+        }
       } else if (change.action === "result") {
         state.results[String(change.studentId)] = change.value as Result;
       } else if (change.action === "complete") {
@@ -166,7 +172,10 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
   const color = active.filter((student) => student.currentGrade && isColorGrade(student.currentGrade));
   const black = active.filter((student) => student.currentGrade && !isColorGrade(student.currentGrade));
   const kukkiwon = active.filter((student) => student.currentGrade && KUKKIWON.has(student.currentGrade));
-  const visible = (view === "color" ? color : view === "black" ? black : view === "kukkiwon" ? kukkiwon : roster)
+  const colorRoster = (student: Student) => validGrade(student.currentGrade)
+    ? isColorGrade(student.currentGrade)
+    : !student.hasBlackBelt;
+  const visible = (view === "kukkiwon" ? kukkiwon : roster.filter((student) => colorRoster(student) === (view === "color")))
     .filter((student) => student.name.includes(search.trim()));
   const unpaid = active.filter((student) => !results[student.id]?.paid).length;
 
@@ -186,9 +195,9 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
   }
 
   const examView = view === "color" || view === "black";
-  const columns = examView ? ["이름", "현재 단계", "승급 후", "심사비", "합격 여부", "납부", "비고"]
-    : view === "kukkiwon" ? ["이름", "현재 단계", "대상 조건", "티콘 아이디", "생년월일", "비고"]
-    : ["이름", "현재 단계", "상태", "취득일", "등록일", "관리"];
+  const columns = examView
+    ? ["이름", "현재 단계", "상태", ...(view === "black" ? ["취득일"] : []), "승급 후", "심사비", "합격 여부", "납부", "비고"]
+    : ["이름", "현재 단계", "대상 조건", "티콘 아이디", "생년월일", "비고"];
 
   return (
     <section className="mx-auto max-w-7xl space-y-4">
@@ -245,32 +254,33 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
             const result = results[student.id] ?? DEFAULT_RESULT;
             const grade = validGrade(student.currentGrade) ? student.currentGrade : null;
             const next = grade ? nextExamGrade(grade) : null;
+            const eligible = !!grade && profile.status === "정상";
             const update = (change: Partial<Result>) => save({ action: "result", studentId: student.id, value: { ...result, ...change } });
             return <tr key={student.id} className="border-t border-line hover:bg-line-soft">
-              <Cell>{student.name}</Cell><Cell>{grade ? displayGrade(grade) : "급수 미등록"}</Cell>
+              <Cell>{student.name}</Cell>
+              <Cell>{examView ? (
+                <button type="button" className="underline" onClick={() => setProfileStudent(student)}
+                  aria-label={student.name + " 급수와 상태 수정"}>{grade ? displayGrade(grade) : "급수 등록"}</button>
+              ) : grade ? displayGrade(grade) : "급수 미등록"}</Cell>
               {examView ? <>
-                <Cell>{next ? displayGrade(next) : "국기원 대상"}</Cell>
-                <Cell>{won.format(view === "color" ? settings.colorFee : settings.blackFee)}</Cell>
-                <Cell><select className="form-input" aria-label={student.name + " 합격 여부"} value={result.result} disabled={busy}
+                <Cell>{profile.status}</Cell>
+                {view === "black" && <Cell>{profile.acquiredOn || "—"}</Cell>}
+                <Cell>{eligible ? next ? displayGrade(next) : "국기원 대상" : "—"}</Cell>
+                <Cell>{eligible ? won.format(view === "color" ? settings.colorFee : settings.blackFee) : "—"}</Cell>
+                <Cell><select className="form-input" aria-label={student.name + " 합격 여부"} value={result.result} disabled={busy || !eligible}
                   onChange={(event) => void update({ result: event.target.value as Result["result"] })}>
                   {RESULTS.map((value) => <option key={value}>{value}</option>)}
                 </select></Cell>
                 <Cell><label className="inline-flex items-center gap-1.5">
-                  <input type="checkbox" disabled={busy} checked={result.paid} aria-label={student.name + " 납부"}
+                  <input type="checkbox" disabled={busy || !eligible} checked={result.paid} aria-label={student.name + " 납부"}
                     onChange={(event) => void update({ paid: event.target.checked })} />
                   {result.paid ? "납부" : "미납"}
                 </label></Cell>
-                <Cell><button className="underline" type="button" onClick={() => setResultStudent(student)}>{result.note || "메모 추가"}</button></Cell>
-              </> : view === "kukkiwon" ? <>
+                <Cell><button className="underline disabled:no-underline disabled:text-muted" type="button" disabled={!eligible} onClick={() => setResultStudent(student)}>{result.note || "메모 추가"}</button></Cell>
+              </> : <>
                 <Cell>{grade ? (isColorGrade(grade) ? "승품 대상" : "국기원 심사 대상") : "—"}</Cell>
                 <Cell>{profile.tcon || "미등록"}</Cell><Cell>{student.birthDate || "—"}</Cell>
                 <Cell><button className="underline" type="button" onClick={() => setProfileStudent(student)}>{profile.note || "정보 수정"}</button></Cell>
-              </> : <>
-                <Cell>{profile.status}</Cell><Cell>{profile.acquiredOn || "—"}</Cell><Cell>{profile.registeredOn || "—"}</Cell>
-                <Cell><div className="flex gap-3">
-                  <button className="underline" type="button" onClick={() => setProfileStudent(student)}>심사 정보 수정</button>
-                  {!demo && <button className="underline" type="button" onClick={() => onEditStudent(student)}>급수 수정</button>}
-                </div></Cell>
               </>}
             </tr>;
           })}
@@ -278,8 +288,15 @@ export default function ExamManagement({ students, onAuthChange, onStudentsChang
         </Grid>
       )}
       {profileStudent && <ProfileForm initial={profiles[profileStudent.id] ?? DEFAULT_PROFILE} student={profileStudent}
-        busy={busy} onClose={() => setProfileStudent(null)} onSave={async (value) => {
-          if (await save({ action: "profile", studentId: profileStudent.id, value })) setProfileStudent(null);
+        busy={busy} error={error} onClose={() => { setProfileStudent(null); setError(""); }}
+        onSave={async (value, grade) => {
+          const studentId = profileStudent.id;
+          if (!await save({ action: "profile", studentId, value, grade })) return;
+          setProfileStudent(null);
+          if (grade && grade !== profileStudent.currentGrade) {
+            try { await onStudentsChanged({ [studentId]: grade }); }
+            catch { setError("학생 급수 화면을 다시 불러와 주세요."); }
+          }
         }} />}
       {resultStudent && <NoteForm initial={results[resultStudent.id]?.note ?? ""} student={resultStudent}
         busy={busy} onClose={() => setResultStudent(null)} onSave={async (note) => {
@@ -337,13 +354,25 @@ function EditPanel({ title, busy, onClose, onSubmit, children }: {
   </div>;
 }
 
-function ProfileForm({ initial, student, busy, onClose, onSave }: {
-  initial: Profile; student: Student; busy: boolean; onClose: () => void; onSave: (value: Profile) => Promise<void>;
+function ProfileForm({ initial, student, busy, error, onClose, onSave }: {
+  initial: Profile; student: Student; busy: boolean; error: string; onClose: () => void;
+  onSave: (value: Profile, grade?: Grade) => Promise<void>;
 }) {
   const [form, setForm] = useState(initial);
+  const [grade, setGrade] = useState<Grade | "">(validGrade(student.currentGrade) ? student.currentGrade : "");
   return <EditPanel title={student.name + " 심사 정보"} busy={busy} onClose={onClose} onSubmit={(event) => {
-    event.preventDefault(); void onSave(form);
+    event.preventDefault(); void onSave(form, grade || undefined);
   }}>
+    <label className="block text-sm">현재 품·급
+      <select className="form-input mt-1 w-full" value={grade}
+        onChange={(event) => setGrade(event.target.value as Grade)}>
+        <option value="" disabled>급수 미등록</option>
+        {POOM_CATEGORIES.map((category) => <optgroup key={category} label={category}>
+          {GRADES_BY_CATEGORY[category].map((item) => <option key={item} value={item}>{displayGrade(item)}</option>)}
+        </optgroup>)}
+      </select>
+    </label>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     <label className="block text-sm">상태
       <select className="form-input mt-1 w-full" value={form.status}
         onChange={(event) => setForm({ ...form, status: event.target.value as Profile["status"] })}>
@@ -381,7 +410,7 @@ export function ExamManagementDemo() {
   return (
     <main className="space-y-4 bg-paper p-5 text-ink">
       <p className="rounded border border-line px-3 py-2 text-sm text-muted">예시 학생으로 체험하는 미리보기예요. 입력한 내용은 이 화면에서만 표시됩니다.</p>
-      <ExamManagement demo students={students} onAuthChange={() => {}} onEditStudent={() => {}}
+      <ExamManagement demo students={students} onAuthChange={() => {}}
         onStudentsChanged={async (grades) => setStudents((previous) =>
           previous.map((student) => ({ ...student, currentGrade: grades[student.id] ?? student.currentGrade })),
         )} />
