@@ -5,7 +5,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const COOKIE = "bhtkd-field-trip-session";
+const COOKIE = "bhtkd-staff-admin-session";
 const SESSION_SECONDS = 8 * 60 * 60;
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_BYTES = 750_000;
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     return response;
   }
   if (typeof body?.password !== "string" || body.password.length > 512
-    || !equal(sign("field-trips-login", body.password), sign("field-trips-login", secret))) {
+    || !equal(sign("staff-admin-login", body.password), sign("staff-admin-login", secret))) {
     return respond({ error: "invalid_password" }, 401);
   }
   const expires = String(Date.now() + SESSION_SECONDS * 1000);
@@ -92,6 +92,7 @@ function documentFor(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const denied = authorize(request);
   if (denied) return denied;
+  if (request.nextUrl.searchParams.get("session") === "1") return respond({ ok: true });
   try {
     const document = documentFor(request);
     if (!document) return respond({ error: "invalid_month" }, 400);
