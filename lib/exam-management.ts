@@ -15,7 +15,7 @@ export type Profile = {
 };
 export type Result = { result: typeof RESULTS[number]; paid: boolean; note: string };
 export type Settings = { month: string; colorFee: number; blackFee: number };
-export type ExamState = { settings: Settings; profiles: Record<string, Profile>; results: Record<string, Result> };
+export type ExamState = { settings: Settings; profiles: Record<string, Profile>; results: Record<string, Result>; grades: Record<string, Grade> };
 export type RecordedResult = Result & {
   id: string; name: string; grade: Grade; next: Grade | null; fee: number;
 };
@@ -26,6 +26,11 @@ export const DEFAULT_RESULT: Result = { result: "대기", paid: false, note: "" 
 
 export function validGrade(value: unknown): value is Grade {
   return typeof value === "string" && GRADES.includes(value as Grade);
+}
+
+export function examGrade(grades: ExamState["grades"], studentId: string, studentGrade: unknown): Grade | undefined {
+  if (Object.prototype.hasOwnProperty.call(grades, studentId)) return grades[studentId];
+  return validGrade(studentGrade) ? studentGrade : undefined;
 }
 
 export function isColorGrade(grade: Grade) {
@@ -57,5 +62,5 @@ export function initialExamState(): ExamState {
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit",
   }).formatToParts();
   const month = ["year", "month"].map((type) => parts.find((part) => part.type === type)?.value).join("-");
-  return { settings: { month, colorFee: 10000, blackFee: 10000 }, profiles: {}, results: {} };
+  return { settings: { month, colorFee: 10000, blackFee: 10000 }, profiles: {}, results: {}, grades: {} };
 }
