@@ -42,7 +42,7 @@ export function isKukkiwonCandidate(grade: Grade | undefined, profile?: Profile)
 }
 
 export function nextExamGrade(grade: Grade): Grade | null {
-  if (KUKKIWON.has(grade)) return null;
+  if (grade === "4품" || KUKKIWON.has(grade)) return null;
   return GRADES[GRADES.indexOf(grade) + 1] ?? null;
 }
 
