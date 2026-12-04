@@ -9,9 +9,18 @@ export const STUDENT_PROFILE_FIELDS = [
   { key: "tcon", label: "티콘 아이디", type: "text", maxLength: 100 },
 ] as const;
 
-export type StudentProfile = Record<typeof STUDENT_PROFILE_FIELDS[number]["key"], string>;
+export const ENROLLMENT_STATUSES = ["재원", "휴관", "퇴관"] as const;
+export type EnrollmentStatus = typeof ENROLLMENT_STATUSES[number];
+export type StudentProfileSummary = { status: EnrollmentStatus; guardianName: string };
+
+export function enrollmentStatus(value: unknown): EnrollmentStatus {
+  return value === "휴관" || value === "퇴관" ? value : "재원";
+}
+
+export type StudentProfile = Record<typeof STUDENT_PROFILE_FIELDS[number]["key"], string> & { status: EnrollmentStatus };
 
 export const EMPTY_STUDENT_PROFILE: StudentProfile = {
+  status: "재원",
   joinedOn: "", guardianName: "", guardianPhone: "", address: "", memo: "", fee: "", dueDay: "", tcon: "",
 };
 
