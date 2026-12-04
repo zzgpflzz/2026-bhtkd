@@ -157,7 +157,7 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
         </div>)}
       </dl>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && <p role="status" className="text-sm text-ink">{message}</p>
+      {message && <p role="status" className="text-sm text-ink">{message}</p>}
 
       <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">
         <table className="w-full min-w-[615px] whitespace-nowrap text-left text-sm">
