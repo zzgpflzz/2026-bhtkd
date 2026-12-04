@@ -168,6 +168,7 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
       const next = normalizeLayout(draft);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setLayout(next);
+      setOpenFolders((previous) => new Set(next.folders.filter((folder) => previous.has(folder.id)).map((folder) => folder.id)));
       setDraft(null);
     } catch {
       setSaveError("메뉴 구성을 저장하지 못했어요.");
@@ -215,7 +216,7 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
             onChange={(event) => {
               const destination = event.target.value || undefined;
               setDraft((current) => current && moveItem(current, id, destination));
-            }} className="mb-1.5 ml-2 max-w-[calc(100%-1rem)] rounded border border-line bg-paper px-1.5 py-0.5 text-xs text-ink-soft">
+            }} className="mb-1.5 ml-2 w-[calc(100%_-_1rem)] rounded border border-line bg-paper px-1.5 py-0.5 text-xs text-ink-soft">
             <option value="">폴더 밖</option>
             {draft.folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name || "이름 없음"}</option>)}
           </select>
