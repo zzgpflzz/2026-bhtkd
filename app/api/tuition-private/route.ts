@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
-import type { DocumentData } from "firebase-admin/firestore";
+import type { DocumentData, DocumentSnapshot } from "firebase-admin/firestore";
 import { TUITION_COLLECTION as COLLECTION, storageKey, seal, unseal, read, write } from "@/lib/tuition-storage";
 import { getAdminDb } from "@/lib/firebase-admin";
 
