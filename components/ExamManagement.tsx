@@ -174,7 +174,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
     const order = (student: Student) => validGrade(student.currentGrade) ? gradeOrder(student.currentGrade) : 999;
     return order(a) - order(b) || a.name.localeCompare(b.name, "ko");
   });
-  const active = roster.filter((student) => validGrade(student.currentGrade)
+  const active = roster.filter((student) => student.currentGrade !== "4품" && validGrade(student.currentGrade)
     && (profiles[student.id] ?? DEFAULT_PROFILE).status === "정상");
   const color = active.filter((student) => student.currentGrade && isColorGrade(student.currentGrade));
   const black = active.filter((student) => student.currentGrade && !isColorGrade(student.currentGrade));
@@ -257,7 +257,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
             const result = results[student.id] ?? DEFAULT_RESULT;
             const grade = validGrade(student.currentGrade) ? student.currentGrade : null;
             const next = grade ? nextExamGrade(grade) : null;
-            const eligible = !!grade && profile.status === "정상";
+            const eligible = !!grade && grade !== "4품" && profile.status === "정상";
             const update = (change: Partial<Result>) => save({ action: "result", studentId: student.id, value: { ...result, ...change } });
             return <tr key={student.id} className="border-t border-line hover:bg-line-soft">
               <Cell>{student.name}</Cell>
