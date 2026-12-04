@@ -37,6 +37,10 @@ export function isColorGrade(grade: Grade) {
   return GRADES_BY_CATEGORY.유급.includes(grade);
 }
 
+export function isKukkiwonCandidate(grade: Grade | undefined, profile?: Profile) {
+  return !!grade && KUKKIWON.has(grade) && (profile?.status ?? DEFAULT_PROFILE.status) === "정상";
+}
+
 export function nextExamGrade(grade: Grade): Grade | null {
   if (KUKKIWON.has(grade)) return null;
   return GRADES[GRADES.indexOf(grade) + 1] ?? null;
