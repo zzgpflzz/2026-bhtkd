@@ -29,6 +29,7 @@ export function getGradeWithBelt(grade: Grade): string {
  * 예: 9급 → 8급, 1급 → 1품 2급, 1품 12급 → 2품 2급
  */
 export function getNextGrade(currentGrade: Grade): Grade {
+  if (currentGrade === "3품 36급" || currentGrade === "4품") return currentGrade;
   const currentIndex = GRADES.indexOf(currentGrade);
 
   if (currentIndex === -1) {
