@@ -116,6 +116,7 @@ export async function PUT(request: NextRequest) {
           else state.results[body.studentId] = value;
         }
       } else if (body.action === "complete") {
+        if (process.env.VERCEL_ENV === "preview") return { error: "preview_read_only", status: 403 } as const;
         if (!object(body.grades)) return { error: "invalid_request", status: 400 } as const;
         const archive = collection.doc(state.settings.month);
         const [existing, students] = await Promise.all([
