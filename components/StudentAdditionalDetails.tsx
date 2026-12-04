@@ -6,32 +6,79 @@ import type { Student } from "../lib/types";
 
 const won = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
 
+const PROFILE_TTL = 15_000;
+const profiles = new Map<string, { value: StudentProfile; expires: number }>();
+const pending = new Map<string, Promise<StudentProfile>>();
+
+function cachedProfile(id: string) {
+  const entry = profiles.get(id);
+  if (entry && entry.expires > Date.now()) return entry.value;
+  profiles.delete(id);
+}
+
+export function rememberStudentProfile(id: string, profile: StudentProfile) {
+  pending.delete(id);
+  profiles.set(id, { value: profile, expires: Date.now() + PROFILE_TTL });
+}
+
+export function clearStudentProfileCache() {
+  profiles.clear();
+  pending.clear();
+}
+
+function loadProfile(id: string) {
+  const existing = pending.get(id);
+  if (existing) return existing;
+  const task = fetch(STUDENT_PROFILE_API + "?student=" + encodeURIComponent(id), { cache: "no-store" })
+    .then(async (response) => {
+      if (response.status === 401) {
+        clearStudentProfileCache();
+        throw new Error("관리자 로그인이 만료됐어요. 다시 로그인해 주세요.");
+      }
+      if (!response.ok) throw new Error("학생 추가 정보를 불러오지 못했어요.");
+      const { profile } = await response.json();
+      const value = { ...EMPTY_STUDENT_PROFILE, ...profile };
+      if (pending.get(id) === task) rememberStudentProfile(id, value);
+      return value;
+    }).finally(() => {
+      if (pending.get(id) === task) pending.delete(id);
+    });
+  pending.set(id, task);
+  return task;
+}
+
 export function useStudentProfile(student: Student, newStudent = false) {
-  const [profile, setProfile] = useState<StudentProfile>(EMPTY_STUDENT_PROFILE);
-  const [loading, setLoading] = useState(!newStudent);
+  const id = student.id;
+  const [profile, setProfile] = useState<StudentProfile>(() => newStudent
+    ? EMPTY_STUDENT_PROFILE : cachedProfile(id) ?? EMPTY_STUDENT_PROFILE);
+  const [loading, setLoading] = useState(() => !newStudent && !cachedProfile(id));
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (newStudent) return;
-    const controller = new AbortController();
-    setLoading(true);
+    let active = true;
     setError("");
-    fetch(STUDENT_PROFILE_API + "?student=" + encodeURIComponent(student.id), {
-      cache: "no-store", signal: controller.signal,
-    }).then(async (response) => {
-      if (!response.ok) throw new Error(response.status === 401
-        ? "관리자 로그인이 만료됐어요. 다시 로그인해 주세요." : "학생 추가 정보를 불러오지 못했어요.");
-      const { profile } = await response.json();
-      if (!controller.signal.aborted) setProfile({ ...EMPTY_STUDENT_PROFILE, ...profile });
+    const cached = cachedProfile(id);
+    if (cached) {
+      setProfile(cached);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    loadProfile(id).then((value) => {
+      if (active) setProfile(cachedProfile(id) ?? value);
     }).catch((failure) => {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "불러오지 못했어요.");
+      if (active) setError(failure instanceof Error ? failure.message : "불러오지 못했어요.");
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (active) setLoading(false);
     });
-    return () => controller.abort();
-  }, [student, newStudent, version]);
+    return () => { active = false; };
+  }, [id, student, newStudent, version]);
 
-  return { profile, setProfile, loading, error, retry: () => setVersion((value) => value + 1) };
+  return {
+    profile, setProfile, loading, error,
+    retry: () => { profiles.delete(id); setVersion((value) => value + 1); },
+  };
 }
 
 export function StudentAdditionalDetails({ student }: { student: Student }) {
