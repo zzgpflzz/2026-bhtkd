@@ -21,6 +21,7 @@ import AttendanceWithTabs from "../../components/AttendanceWithTabs";
 import ParentContact from "../../components/ParentContact";
 import ConsultManagement from "../../components/ConsultManagement";
 import TuitionManagement, { PrivateStudentProfile } from "../../components/TuitionManagement";
+import ExamManagement from "../../components/ExamManagement";
 import FieldTripManagement from "../../components/FieldTripManagement";
 import AwardsCeremony from "../../components/AwardsCeremony";
 import Scoreboard from "../../components/Scoreboard";
@@ -112,7 +113,7 @@ export default function AdminPage() {
   const [pwError, setPwError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "contacts" | "consult" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips">("students");
+  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "contacts" | "consult" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "examManagement">("students");
 
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
@@ -878,6 +879,19 @@ export default function AdminPage() {
 
         {activeTab === "tuition" && (
           <TuitionManagement students={students} />
+        )}
+
+        {activeTab === "examManagement" && (
+          <ExamManagement
+            students={students}
+            onAuthChange={setAuthed}
+            onStudentsChanged={async () => {
+              const updated = await loadStudents(true);
+              setStudents(updated);
+              setSelectedStudent((student) => updated.find((item) => item.id === student?.id) ?? null);
+            }}
+            onEditStudent={(student) => setEditingStudent({ ...student, currentGrade: recordedGrade(student) })}
+          />
         )}
 
         {activeTab === "fieldTrips" && (
