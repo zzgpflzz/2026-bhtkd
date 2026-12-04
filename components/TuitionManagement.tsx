@@ -7,7 +7,7 @@ import type { Student } from "../lib/types";
 const API = "/api/tuition-private";
 const METHODS = ["현금", "은행", "카드"] as const;
 const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
-const PROFILE = { joinedOn: "", guardianName: "", guardianPhone: "", address: "", memo: "", fee: "", dueDay: "" };
+const PROFILE = { joinedOn: "", guardianName: "", guardianPhone: "", address: "", memo: "", fee: "", dueDay: "", tcon: "" };
 type Profile = typeof PROFILE;
 type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string };
 type TuitionData = {
@@ -93,13 +93,14 @@ export function PrivateStudentProfile({ studentId }: { studentId: string }) {
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
-  const profile = server.data?.profile ?? PROFILE;
+  const profile = { ...PROFILE, ...server.data?.profile };
   const details = [
     ["입관 날짜", profile.joinedOn],
     ["보호자 이름", profile.guardianName],
     ["보호자 전화번호", profile.guardianPhone],
     ["월 수강료", profile.fee ? WON.format(Number(profile.fee)) : ""],
     ["매월 납부일", profile.dueDay ? "매월 " + profile.dueDay + "일" : ""],
+    ["티콘 아이디", profile.tcon],
     ["주소", profile.address],
     ["메모 사항", profile.memo],
   ];
@@ -132,7 +133,7 @@ export function PrivateStudentProfile({ studentId }: { studentId: string }) {
           ) : (
             <dl className="grid grid-cols-1 gap-x-5 gap-y-3 text-sm sm:grid-cols-2">
               {details.map(([label, value], index) => (
-                <div key={label} className={index >= 5 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+                <div key={label} className={index >= 6 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
                   <dt className="text-xs text-muted">{label}</dt>
                   <dd className="mt-0.5 whitespace-pre-wrap break-words text-ink">{value || "—"}</dd>
                 </div>
@@ -155,6 +156,7 @@ function ProfileFields({ studentId, initial, refresh, onSaved, onCancel }: {
   const [message, setMessage] = useState("");
   const fields = [
     { key: "joinedOn", label: "입관 날짜", type: "date" },
+    { key: "tcon", label: "티콘 아이디", type: "text", maxLength: 100 },
     { key: "guardianName", label: "보호자 이름", type: "text", maxLength: 100 },
     { key: "guardianPhone", label: "보호자 전화번호", type: "tel", maxLength: 50 },
     { key: "address", label: "주소", type: "text", maxLength: 500 },
