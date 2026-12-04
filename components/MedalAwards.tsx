@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Award, Medal as MedalIcon, Plus, Trophy as TrophyIcon } from "lucide-react";
 import {
   MEDALS_PER_TROPHY, currentMedalMonth, earnedTrophies, readMedalRecord,
-  type Medal, type MedalBook, type MedalChange, type Trophy,
+  type Medal, type MedalBook, type MedalChange, type MedalRecord, type Trophy,
 } from "../lib/medal-awards";
 
 type StudentRow = { id: string; name: string; grade: string; gradeOrder: number };
-type MedalView = "cycle" | "overview";
+type MedalView = "excel" | "cycle" | "overview";
 type MedalSort = "grade" | "ascending" | "descending";
 type Saved = { book: MedalBook; revision: number };
 type ImportRow = { studentId: string; medal: Medal; zero: boolean };
@@ -85,7 +85,7 @@ export default function MedalAwards({ students, onAuthChange }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [view, setView] = useState<MedalView>("cycle");
+  const [view, setView] = useState<MedalView>("excel");
   const [sort, setSort] = useState<MedalSort>("grade");
   const [onlyDue, setOnlyDue] = useState(false);
   const [search, setSearch] = useState("");
@@ -99,7 +99,8 @@ export default function MedalAwards({ students, onAuthChange }: {
 
   useEffect(() => {
     try {
-      if (localStorage.getItem("bhtkd.medalAwards.view") === "overview") setView("overview");
+      const preference = localStorage.getItem("bhtkd.medalAwards.view");
+      if (preference === "overview" || preference === "cycle" || preference === "excel") setView(preference);
     } catch { /* The default view remains usable. */ }
   }, []);
 
@@ -260,14 +261,14 @@ export default function MedalAwards({ students, onAuthChange }: {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-lg border border-line p-1" aria-label="보기 방식">
-          {([["cycle", "메달 3칸 표"], ["overview", "기존 현황 보기"]] as const).map(([value, label]) => (
+          {([["excel", "엑셀식 보기"], ["cycle", "메달 3칸 표"], ["overview", "기존 현황 보기"]] as const).map(([value, label]) => (
             <button key={value} type="button" aria-pressed={view === value} onClick={() => selectView(value)}
               className={"rounded px-3 py-1.5 text-sm " + (view === value ? "bg-ink text-paper" : "text-ink-soft hover:bg-line-soft")}>
               {label}
             </button>
           ))}
         </div>
-        {view === "cycle" && <p className="text-xs text-muted">아직 지급하지 않은 트로피부터 메달 3칸을 표시해요.</p>}
+        {view !== "overview" && <p className="text-xs text-muted">아직 지급하지 않은 트로피부터 메달 3칸을 표시해요.</p>
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-paper p-3">
@@ -315,7 +316,10 @@ export default function MedalAwards({ students, onAuthChange }: {
       </dl>
 
       <div className={"grid items-start gap-4 " + (view === "overview" ? "xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]" : "")}>
-        {view === "cycle" ? (
+        {view === "excel" ? (
+          <MedalExcelTable students={visible} book={book} selectedId={selected?.id} month={month}
+            disabled={busy} onSelect={(id) => { setSelectedId(id); resetSelection(); }} />
+        ) : view === "cycle" ? (
           <MedalCycleTable students={visible} book={book} selectedId={selected?.id}
             disabled={busy} onSelect={(id) => { setSelectedId(id); resetSelection(); }} />
         ) : (
@@ -447,10 +451,7 @@ function MedalCycleTable({ students, book, selectedId, disabled, onSelect }: {
           {students.map((student) => {
             const record = readMedalRecord(book, student.id);
             const due = earnedTrophies(record) - record.trophies.length;
-            const offset = record.trophies.length * MEDALS_PER_TROPHY;
-            const current = [...record.medals]
-              .sort((a, b) => a.month.localeCompare(b.month))
-              .slice(offset, offset + MEDALS_PER_TROPHY);
+            const current = medalsForNextTrophy(record);
             return <tr key={student.id} className={selectedId === student.id ? "bg-line-soft/70"
               : due > 0 ? "bg-amber-50 hover:bg-amber-100" : "hover:bg-line-soft/30"}>
               <th scope="row" className="whitespace-nowrap border-b border-r border-line px-3 py-2 font-medium">
@@ -478,6 +479,94 @@ function MedalCycleTable({ students, book, selectedId, disabled, onSelect }: {
             </tr>;
           })}
           {!students.length && <tr><td colSpan={7} className="p-5 text-center text-sm text-muted">조건에 맞는 학생이 없어요.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function medalsForNextTrophy(record: MedalRecord) {
+  const offset = record.trophies.length * MEDALS_PER_TROPHY;
+  return [...record.medals].sort((a, b) => a.month.localeCompare(b.month))
+    .slice(offset, offset + MEDALS_PER_TROPHY);
+}
+
+const EXCEL_GROUPS = [
+  { name: "유치부", grades: [0], className: "bg-amber-100 text-amber-950" },
+  { name: "1학년", grades: [1], className: "bg-sky-100 text-sky-950" },
+  { name: "2학년", grades: [2], className: "bg-emerald-100 text-emerald-950" },
+  { name: "3·4학년", grades: [3, 4], className: "bg-violet-100 text-violet-950" },
+  { name: "5·6학년", grades: [5, 6], className: "bg-orange-100 text-orange-950" },
+];
+
+function MedalExcelTable({ students, book, selectedId, month, disabled, onSelect }: {
+  students: StudentRow[]; book: MedalBook; selectedId?: string; month: string;
+  disabled: boolean; onSelect: (id: string) => void;
+}) {
+  const groups = EXCEL_GROUPS.map((group) => ({
+    ...group, students: students.filter((student) => group.grades.includes(student.gradeOrder)),
+  }));
+  const other = students.filter((student) => !EXCEL_GROUPS.some((group) => group.grades.includes(student.gradeOrder)));
+  if (other.length) groups.push({ name: "중등부·기타", grades: [], className: "bg-slate-200 text-slate-900", students: other });
+  const displayed = groups.filter((group) => group.students.length);
+  if (!displayed.length) return <p className="rounded-xl border border-line p-5 text-center text-sm text-muted">조건에 맞는 학생이 없어요.</p>;
+  const rowCount = Math.max(...displayed.map((group) => group.students.length));
+  return (
+    <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">
+      <table className="w-full border-separate border-spacing-0 text-xs">
+        <caption className="sr-only">학년별 메달 수상 현황</caption>
+        <thead className="sticky top-0 z-10">
+          <tr>{displayed.map((group) => (
+            <th key={group.name} colSpan={4} scope="colgroup"
+              className={"whitespace-nowrap border-b border-r-2 border-line px-2 py-2 text-center text-sm font-semibold last:border-r-0 " + group.className}>
+              {group.name} <span className="text-xs font-normal">({group.students.length}명)</span>
+            </th>
+          ))}</tr>
+          <tr>{displayed.flatMap((group) => ["이름", "1회", "2회", "3회"].map((title, index) => (
+            <th key={group.name + title} scope="col"
+              className={"whitespace-nowrap border-b border-line bg-line-soft px-2 py-1.5 " + (index === 3 ? "border-r-2" : "border-r")}>
+              {title}
+            </th>
+          )))}</tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rowCount }, (_, index) => (
+            <tr key={index}>
+              {displayed.map((group) => {
+                const student = group.students[index];
+                const record = student ? readMedalRecord(book, student.id) : null;
+                const current = record ? medalsForNextTrophy(record) : [];
+                const due = record ? earnedTrophies(record) - record.trophies.length : 0;
+                const background = student && selectedId === student.id ? "bg-sky-50" : due > 0 ? "bg-amber-50" : "bg-paper";
+                return (
+                  <Fragment key={group.name}>
+                    <td className={"min-w-[72px] whitespace-nowrap border-b border-r border-line px-2 py-1.5 align-middle " + background}>
+                      {student && <button type="button" aria-pressed={selectedId === student.id} disabled={disabled}
+                        onClick={() => onSelect(student.id)} className="text-left font-medium text-ink underline-offset-2 hover:underline">
+                        {student.name}
+                        {due > 0 && <span className="mt-0.5 block text-[10px] font-semibold text-amber-800">{due}개 지급 대기</span>}
+                      </button>}
+                    </td>
+                    {Array.from({ length: MEDALS_PER_TROPHY }, (_, slot) => {
+                      const medal = current[slot];
+                      const highlight = !!month && medal?.month === month;
+                      return <td key={slot} className={"min-w-[58px] max-w-[92px] border-b border-line px-1.5 py-1.5 text-center align-middle "
+                        + (slot === MEDALS_PER_TROPHY - 1 ? "border-r-2 " : "border-r ")
+                        + (highlight ? "bg-sky-100 " : background)}
+                        title={medal ? formatMonth(medal.month) + " · " + medal.title + (medal.subject ? " · " + medal.subject : "") : undefined}>
+                        {medal && <>
+                          <span className="block break-words font-medium leading-tight">{medal.subject || medal.title}</span>
+                          <span className="mt-0.5 block whitespace-nowrap text-[10px] text-muted">
+                            {medal.month ? Number(medal.month.slice(5)) + "월" : "월 미기록"}
+                          </span>
+                        </>}
+                      </td>;
+                    })}
+                  </Fragment>
+                );
+              })}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
