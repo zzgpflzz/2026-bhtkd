@@ -2,6 +2,8 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, scrypt, timi
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import type { DocumentData, DocumentSnapshot } from "firebase-admin/firestore";
+import { ACTIVE_EXAM, EXAM_COLLECTION, encode as encodeExam, readState as readExamState } from "@/lib/exam-management-storage";
+import { DEFAULT_PROFILE as DEFAULT_EXAM_PROFILE } from "@/lib/exam-management";
 import { getAdminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -222,8 +224,13 @@ export async function GET(request: NextRequest) {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
     if (SAFE_ID.test(student)) {
-      const profile = read(await collection.doc(dataKey("profile", student)).get());
-      return respond({ profile });
+      const [profileDoc, examDoc] = await Promise.all([
+        collection.doc(dataKey("profile", student)).get(),
+        db.collection(EXAM_COLLECTION).doc(ACTIVE_EXAM).get(),
+      ]);
+      const profile = read(profileDoc);
+      const tcon = readExamState(examDoc).profiles[student]?.tcon ?? "";
+      return respond({ profile: profile || tcon ? { ...profile, tcon } : null });
     }
     if (!PERIOD.test(month)) return respond({ error: "invalid_request" }, 400);
     const [profileDocs, monthDocs, oldDocs] = await Promise.all([
@@ -267,9 +274,31 @@ export async function PUT(request: NextRequest) {
     if (body.kind === "profile") {
       const value = validateProfile(body.profile);
       if (!value) return respond({ error: "invalid_profile" }, 400);
-      const id = dataKey("profile", body.studentId);
-      await collection.doc(id).set(write(id, "profile", value));
-      return respond({ profile: value });
+      const studentId = body.studentId;
+      const tcon = jsonObject(body.profile) ? body.profile.tcon : undefined;
+      if (tcon !== undefined && (typeof tcon !== "string" || tcon.length > 100)) {
+        return respond({ error: "invalid_tcon" }, 400);
+      }
+      const id = dataKey("profile", studentId);
+      const profileDoc = collection.doc(id);
+      if (typeof tcon !== "string") {
+        await profileDoc.set(write(id, "profile", value));
+        return respond({ profile: value });
+      }
+      const cleaned = tcon.trim();
+      const examDoc = db.collection(EXAM_COLLECTION).doc(ACTIVE_EXAM);
+      await db.runTransaction(async (transaction) => {
+        const saved = await transaction.get(examDoc);
+        const state = readExamState(saved);
+        const profile = state.profiles[studentId] ?? DEFAULT_EXAM_PROFILE;
+        if (profile.tcon !== cleaned) {
+          state.profiles[studentId] = { ...profile, tcon: cleaned };
+          const revision = (saved.data()?.revision ?? 0) + 1;
+          transaction.set(examDoc, encodeExam(state, ACTIVE_EXAM, revision));
+        }
+        transaction.set(profileDoc, write(id, "profile", value));
+      });
+      return respond({ profile: { ...value, tcon: cleaned } });
     }
     const month = body.month;
     if (body.kind !== "payment" || typeof month !== "string" || !PERIOD.test(month)) {
