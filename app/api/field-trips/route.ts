@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
 
 function documentFor(request: NextRequest) {
   const period = request.nextUrl.searchParams.get("month") ?? "";
-  return PERIOD.test(period) ? getAdminDb().collection("fieldTripMonths").doc(period) : null;
+  return PERIOD.test(period) ? getAdminDb().collection(process.env.VERCEL_ENV === "preview" ? "fieldTripMonthsPreview" : "fieldTripMonths").doc(period) : null;
 }
 
 export async function GET(request: NextRequest) {

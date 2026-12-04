@@ -1,33 +1,17 @@
 import { NextRequest } from "next/server";
-import type { DocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { authorize, respond, seal, unseal } from "@/lib/staff-storage";
+import { authorize, respond } from "@/lib/staff-storage";
+import { ACTIVE_EXAM as ACTIVE, EXAM_COLLECTION as COLLECTION, decode, encode, readState } from "@/lib/exam-management-storage";
 import {
   DEFAULT_PROFILE, DEFAULT_RESULT, PERIOD, RESULTS, STATUSES, examGrade, gradeOrder,
-  initialExamState, isColorGrade, nextExamGrade, nextExamMonth, validGrade,
-  type ExamHistory, type ExamState, type Profile, type RecordedResult, type Result,
+  isColorGrade, nextExamGrade, nextExamMonth, validGrade,
+  type ExamHistory, type Profile, type RecordedResult, type Result,
 } from "@/lib/exam-management";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const COLLECTION = process.env.VERCEL_ENV === "production" ? "examManagement" : "examManagementPreview";
-const ACTIVE = "active";
 const STUDENT_ID = /^[\w-]{1,120}$/;
-
-function decode<T>(doc: DocumentSnapshot) {
-  const data = doc.data();
-  return data ? unseal(data.payload, COLLECTION + ":" + doc.id, data.revision) as T : null;
-}
-
-function readState(doc: DocumentSnapshot): ExamState {
-  const saved = decode<ExamState>(doc);
-  return saved ? { ...saved, grades: saved.grades ?? {} } : initialExamState();
-}
-
-function encode(value: ExamState | ExamHistory, id: string, revision: number) {
-  return { revision, payload: seal(value, COLLECTION + ":" + id, revision) };
-}
 
 export async function GET(request: NextRequest) {
   const denied = authorize(request);
