@@ -21,7 +21,7 @@ import AttendanceWithTabs from "../../components/AttendanceWithTabs";
 import ParentContact from "../../components/ParentContact";
 import ConsultManagement from "../../components/ConsultManagement";
 import TuitionManagement from "../../components/TuitionManagement";
-import { StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
+import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
 import { STUDENT_PROFILE_API, type StudentProfile } from "../../lib/student-profile";
 import ExamManagement from "../../components/ExamManagement";
 import FieldTripManagement from "../../components/FieldTripManagement";
@@ -211,6 +211,7 @@ export default function AdminPage() {
   };
 
   const handleLogout = async () => {
+    clearStudentProfileCache();
     try {
       await Promise.allSettled(["/api/field-trips", "/api/tuition-private"].map((url) =>
         fetch(url, {
@@ -258,7 +259,8 @@ export default function AdminPage() {
     if (response.status === 401) throw new Error("관리자 로그인이 만료됐어요. 다시 로그인해 주세요.");
     if (response.status === 403) throw new Error("미리보기에서는 입력 화면을 확인할 수 있어요. 실제 학생 기록은 운영 사이트에서 저장됩니다.");
     if (!response.ok) throw new Error("학생 정보를 저장하지 못했어요. 입력값을 확인해 주세요.");
-    const { student: saved } = await response.json() as { student: Student };
+    const { student: saved, profile: savedProfile } = await response.json() as { student: Student; profile: StudentProfile };
+    rememberStudentProfile(saved.id, savedProfile);
     setStudents((previous) => previous.some((item) => item.id === saved.id)
       ? previous.map((item) => item.id === saved.id ? { ...item, ...saved } : item)
       : [...previous, saved]);
