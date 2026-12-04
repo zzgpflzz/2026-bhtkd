@@ -1050,6 +1050,8 @@ function StudentDetail({
             )}
           </div>
         </div>
+        <PrivateStudentProfile key={student.id} studentId={student.id} />
+
         <div className="mt-4 pt-4 border-t border-line">
           <a
             href={`/student/${student.id}`}
@@ -1060,8 +1062,6 @@ function StudentDetail({
           </a>
         </div>
       </div>
-
-      <PrivateStudentProfile key={student.id} studentId={student.id} />
 
       <div className="border border-line">
         <div className="p-4 border-b border-line flex items-center justify-between">
