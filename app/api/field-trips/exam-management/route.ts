@@ -3,7 +3,7 @@ import type { DocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { authorize, respond, seal, unseal } from "@/lib/staff-storage";
 import {
-  DEFAULT_PROFILE, DEFAULT_RESULT, PERIOD, RESULTS, STATUSES, gradeOrder,
+  DEFAULT_PROFILE, DEFAULT_RESULT, PERIOD, RESULTS, STATUSES, examGrade, gradeOrder,
   initialExamState, isColorGrade, nextExamGrade, nextExamMonth, validGrade,
   type ExamHistory, type ExamState, type Profile, type RecordedResult, type Result,
 } from "@/lib/exam-management";
@@ -18,6 +18,11 @@ const STUDENT_ID = /^[\w-]{1,120}$/;
 function decode<T>(doc: DocumentSnapshot) {
   const data = doc.data();
   return data ? unseal(data.payload, COLLECTION + ":" + doc.id, data.revision) as T : null;
+}
+
+function readState(doc: DocumentSnapshot): ExamState {
+  const saved = decode<ExamState>(doc);
+  return saved ? { ...saved, grades: saved.grades ?? {} } : initialExamState();
 }
 
 function encode(value: ExamState | ExamHistory, id: string, revision: number) {
@@ -37,7 +42,7 @@ export async function GET(request: NextRequest) {
     }
     const [doc, documents] = await Promise.all([collection.doc(ACTIVE).get(), collection.listDocuments()]);
     return respond({
-      state: decode<ExamState>(doc) ?? initialExamState(),
+      state: readState(doc),
       revision: doc.data()?.revision ?? 0,
       historyMonths: documents.map((item) => item.id).filter((id) => PERIOD.test(id)).sort().reverse(),
     });
@@ -88,7 +93,7 @@ export async function PUT(request: NextRequest) {
       const doc = await transaction.get(active);
       const revision = doc.data()?.revision ?? 0;
       if (revision !== body.revision) return { error: "revision_conflict", status: 409 } as const;
-      const state = decode<ExamState>(doc) ?? initialExamState();
+      const state = readState(doc);
       if (body.action === "settings") {
         if (typeof body.month !== "string" || !PERIOD.test(body.month) || !fee(body.colorFee) || !fee(body.blackFee)) {
           return { error: "invalid_settings", status: 400 } as const;
@@ -111,12 +116,11 @@ export async function PUT(request: NextRequest) {
           const value = readProfile(body.value);
           if (!value) return { error: "invalid_profile", status: 400 } as const;
           if (body.grade !== undefined && !validGrade(body.grade)) return { error: "invalid_grade", status: 400 } as const;
-          if (body.grade !== undefined && original.data()?.currentGrade !== body.grade) {
-            if (process.env.VERCEL_ENV === "preview") return { error: "preview_read_only", status: 403 } as const;
-            const color = isColorGrade(body.grade);
-            transaction.update(student, { currentGrade: body.grade, hasBlackBelt: !color, isColorBelt: color });
+          if (validGrade(body.grade)) {
+            const prior = examGrade(state.grades, body.studentId, original.data()?.currentGrade);
+            state.grades[body.studentId] = body.grade;
             const previous = state.results[body.studentId];
-            if (previous) {
+            if (previous && prior !== body.grade) {
               if (previous.paid || previous.note) state.results[body.studentId] = { ...previous, result: "대기" };
               else delete state.results[body.studentId];
             }
@@ -129,7 +133,6 @@ export async function PUT(request: NextRequest) {
           else state.results[body.studentId] = value;
         }
       } else if (body.action === "complete") {
-        if (process.env.VERCEL_ENV === "preview") return { error: "preview_read_only", status: 403 } as const;
         if (!object(body.grades)) return { error: "invalid_request", status: 400 } as const;
         const archive = collection.doc(state.settings.month);
         const [existing, students] = await Promise.all([
@@ -140,12 +143,13 @@ export async function PUT(request: NextRequest) {
         const rows: RecordedResult[] = [];
         for (const student of students.docs) {
           const value = student.data();
-          if (!validGrade(value.currentGrade) || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상") continue;
-          if (body.grades[student.id] !== value.currentGrade) return { error: "grade_changed", status: 409 } as const;
+          const grade = examGrade(state.grades, student.id, value.currentGrade);
+          if (!grade || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상") continue;
+          if (body.grades[student.id] !== grade) return { error: "grade_changed", status: 409 } as const;
           rows.push({
             ...(state.results[student.id] ?? DEFAULT_RESULT), id: student.id, name: String(value.name ?? ""),
-            grade: value.currentGrade, next: nextExamGrade(value.currentGrade),
-            fee: isColorGrade(value.currentGrade) ? state.settings.colorFee : state.settings.blackFee,
+            grade, next: nextExamGrade(grade),
+            fee: isColorGrade(grade) ? state.settings.colorFee : state.settings.blackFee,
           });
         }
         if (rows.length !== Object.keys(body.grades).length) return { error: "grade_changed", status: 409 } as const;
@@ -156,8 +160,7 @@ export async function PUT(request: NextRequest) {
           completedAt: new Date().toISOString(),
         };
         for (const row of rows) {
-          if (row.result !== "합격" || !row.next) continue;
-          transaction.update(db.collection("students").doc(row.id), { currentGrade: row.next });
+          state.grades[row.id] = row.result === "합격" && row.next ? row.next : row.grade;
         }
         transaction.create(archive, encode(history, archive.id, 1));
         state.settings = { ...state.settings, month: nextExamMonth(state.settings.month) };
