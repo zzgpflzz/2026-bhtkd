@@ -56,7 +56,6 @@ import {
 } from "../../lib/types";
 import StarRating from "../../components/StarRating";
 
-const ADMIN_PASSWORD = "118!!*";
 
 // ─────────────────────────────────────────────
 // 학년 계산 유틸
@@ -147,11 +146,16 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    const savedAuth = sessionStorage.getItem("baekho-admin-auth");
-    if (savedAuth === "true") {
-      setAuthed(true);
-    }
-    setLoading(false);
+    const controller = new AbortController();
+    fetch("/api/field-trips?session=1", { cache: "no-store", signal: controller.signal })
+      .then((response) => {
+        if (!controller.signal.aborted) setAuthed(response.ok);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -174,14 +178,32 @@ export default function AdminPage() {
     }
   }, [authed]);
 
-  const handleAuth = (e: React.FormEvent) => {
+  const [authPending, setAuthPending] = useState(false);
+
+  const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pw === ADMIN_PASSWORD) {
-      setAuthed(true);
-      setPwError("");
-      sessionStorage.setItem("baekho-admin-auth", "true");
-    } else {
-      setPwError("비밀번호가 올바르지 않습니다.");
+    if (authPending) return;
+    setAuthPending(true);
+    setPwError("");
+    try {
+      const response = await fetch("/api/field-trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pw }),
+      });
+      if (response.status === 401) {
+        setPwError("비밀번호가 올바르지 않습니다.");
+      } else if (!response.ok) {
+        setPwError("관리자 로그인 설정을 확인해 주세요.");
+      } else {
+        setPw("");
+        setActiveTab("students");
+        setAuthed(true);
+      }
+    } catch {
+      setPwError("로그인할 수 없어요. 다시 시도해 주세요.");
+    } finally {
+      setAuthPending(false);
     }
   };
 
@@ -198,7 +220,6 @@ export default function AdminPage() {
       // Clear the existing admin state even if the network is unavailable.
     }
     setAuthed(false);
-    sessionStorage.removeItem("baekho-admin-auth");
   };
 
   const filtered = students
@@ -860,7 +881,7 @@ export default function AdminPage() {
         )}
 
         {activeTab === "fieldTrips" && (
-          <FieldTripManagement students={students} />
+          <FieldTripManagement students={students} onAuthChange={setAuthed} />
         )}
 
         {activeTab === "awards" && (

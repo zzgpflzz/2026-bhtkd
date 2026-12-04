@@ -30,7 +30,7 @@ function parseMonth(saved: string | null): MonthData {
   throw new Error("Invalid field trip data");
 }
 
-export default function FieldTripManagement({ students }: { students: Student[] }) {
+export default function FieldTripManagement({ students, onAuthChange }: { students: Student[]; onAuthChange: (authenticated: boolean) => void }) {
   const [period, setPeriod] = useState(() => {
     const parts = new Intl.DateTimeFormat("ko-KR", {
       timeZone: "Asia/Seoul", year: "numeric", month: "numeric",
@@ -44,8 +44,7 @@ export default function FieldTripManagement({ students }: { students: Student[] 
   const key = KEY_PREFIX + month;
   const url = "/api/field-trips?month=" + month;
   const [monthData, setMonthData] = useState<(MonthData & { key: string; revision: number }) | null>(null);
-  const [status, setStatus] = useState<"loading" | "login" | "ready" | "setup" | "error">("loading");
-  const [password, setPassword] = useState("");
+  const [status, setStatus] = useState<"loading" | "ready" | "setup" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [localEvents, setLocalEvents] = useState<TripEvent[]>([]);
@@ -72,7 +71,8 @@ export default function FieldTripManagement({ students }: { students: Student[] 
     }
     fetch(url, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
-        if (response.status === 401) return setStatus("login");
+        if (controller.signal.aborted) return;
+        if (response.status === 401) return onAuthChange(false);
         if (response.status === 503) return setStatus("setup");
         if (!response.ok) throw new Error("Field trip records unavailable");
         const saved = await response.json();
@@ -84,28 +84,7 @@ export default function FieldTripManagement({ students }: { students: Student[] 
         if (!controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
-  }, [key, url, reload]);
-
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/field-trips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      if (response.status === 503) return setStatus("setup");
-      if (!response.ok) throw new Error("인증에 실패했어요. 체험학습 비밀번호를 확인해 주세요.");
-      setPassword("");
-      setReload((value) => value + 1);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "인증에 실패했어요.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [key, url, reload, onAuthChange]);
 
   function changePeriod(year: number, month: number) {
     setForm(EMPTY_ENTRY);
@@ -127,7 +106,7 @@ export default function FieldTripManagement({ students }: { students: Student[] 
         body: JSON.stringify({ ...next, revision: monthData.revision }),
       });
       if (response.status === 401) {
-        setStatus("login");
+        onAuthChange(false);
         return false;
       }
       if (response.status === 409) {
@@ -204,27 +183,12 @@ export default function FieldTripManagement({ students }: { students: Student[] 
       : [...previous, entry])) setForm(EMPTY_ENTRY);
   }
 
-  if (status === "login") {
-    return (
-      <form onSubmit={signIn} className="max-w-md space-y-3 rounded-xl border border-line p-5">
-        <h1 className="text-xl font-semibold">체험학습 관리자 인증</h1>
-        <label className="block text-sm">
-          체험학습 비밀번호
-          <input required type="password" autoComplete="current-password" className="form-input mt-1 w-full"
-            value={password} onChange={(event) => setPassword(event.target.value)} />
-        </label>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-        <button type="submit" disabled={busy} className="bg-ink px-4 py-2 text-sm text-paper">확인</button>
-      </form>
-    );
-  }
-
   if (status !== "ready") {
     return (
       <div className="space-y-2">
         <p role="status" className="text-sm text-muted">
           {status === "loading" ? "체험학습 기록을 불러오는 중이에요."
-            : status === "setup" ? "체험학습 관리자 비밀번호를 먼저 설정해 주세요."
+            : status === "setup" ? "관리자 인증 설정을 확인해 주세요."
             : "체험학습 기록을 불러오지 못했어요."}
         </p>
         {status === "error" && <button type="button" className="underline" onClick={() => setReload((value) => value + 1)}>다시 시도</button>}
