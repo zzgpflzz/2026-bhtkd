@@ -128,7 +128,7 @@ export default function AdminPage() {
   const [profileIndexError, setProfileIndexError] = useState(false);
   const [profileIndexRetry, setProfileIndexRetry] = useState(0);
   const [gradeFilter, setGradeFilter] = useState<GradeFilterType>("전체");
-  const [sortBy, setSortBy] = useState<"name" | "age">("age");
+  const [sortBy, setSortBy] = useState<"name" | "joined">("name");
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [editingExam, setEditingExam] = useState<Exam | null>(null);
@@ -273,16 +273,13 @@ export default function AdminPage() {
       return nameMatch && gradeMatch && statusMatch;
     })
     .sort((a, b) => {
-      if (sortBy === "name") {
-        // 이름순 (가나다순)
-        return a.name.localeCompare(b.name, 'ko-KR');
-      } else {
-        // 나이순 (학년순) - 기본값
-        const ga = getSchoolGrade(a.birthDate).order;
-        const gb = getSchoolGrade(b.birthDate).order;
-        if (ga !== gb) return ga - gb;
-        return a.birthDate.localeCompare(b.birthDate);
+      if (sortBy === "joined") {
+        const left = profileIndex?.[a.id]?.joinedOn ?? "";
+        const right = profileIndex?.[b.id]?.joinedOn ?? "";
+        if (!!left !== !!right) return left ? -1 : 1;
+        if (left !== right) return right.localeCompare(left);
       }
+      return a.name.localeCompare(b.name, "ko-KR") || a.id.localeCompare(b.id);
     });
 
   const recordedGrade = (student: Student) => getRecordedGrade(student, latestPassedByStudent.get(student.id));
@@ -299,7 +296,7 @@ export default function AdminPage() {
     const { student: saved, profile: savedProfile } = await response.json() as { student: Student; profile: StudentProfile };
     rememberStudentProfile(saved.id, savedProfile);
     setProfileIndex((previous) => previous && {
-      ...previous, [saved.id]: { status: savedProfile.status, guardianName: savedProfile.guardianName },
+      ...previous, [saved.id]: { status: savedProfile.status, guardianName: savedProfile.guardianName, joinedOn: savedProfile.joinedOn },
     });
     if (savedProfile.status !== "재원") {
       setSelectedForCertificate((previous) => {
@@ -729,10 +726,10 @@ export default function AdminPage() {
               {/* 정렬 필터 */}
               <div className="flex gap-1 mb-2">
                 <button
-                  onClick={() => setSortBy("age")}
-                  className={`text-[11px] px-3 py-1 border transition ${sortBy === "age" ? "bg-point text-white border-point" : "border-line text-muted hover:border-point hover:text-point"}`}
+                  onClick={() => setSortBy("joined")}
+                  className={`text-[11px] px-3 py-1 border transition ${sortBy === "joined" ? "bg-point text-white border-point" : "border-line text-muted hover:border-point hover:text-point"}`}
                 >
-                  나이순
+                  입관일자순
                 </button>
                 <button
                   onClick={() => setSortBy("name")}
@@ -815,6 +812,7 @@ export default function AdminPage() {
                               </div>
                               <div className="text-xs text-muted">
                                 {s.birthDate} · {recordedGrade(s) ?? "품·급 미등록"}
+                                {sortBy === "joined" && <span className="block">입관 {profileIndex?.[s.id]?.joinedOn || "미등록"}</span>}
                               </div>
                               {query && (guardianName(s) || s.parentName) && (
                                 <div className="mt-0.5 text-xs font-medium text-ink-soft">
