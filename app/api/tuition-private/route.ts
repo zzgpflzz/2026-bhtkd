@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import type { DocumentData, DocumentSnapshot } from "firebase-admin/firestore";
 import { TUITION_COLLECTION as COLLECTION, storageKey, seal, unseal, read, write } from "@/lib/tuition-storage";
+import { enrollmentStatus } from "@/lib/student-profile";
 import { getAdminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -187,7 +188,7 @@ export async function GET(request: NextRequest) {
     }
     const profiles = Object.fromEntries(profileDocs.docs.map((doc) => {
       const profile = read(doc);
-      return [doc.id.slice("profile_".length), { fee: profile?.fee, dueDay: profile?.dueDay }];
+      return [doc.id.slice("profile_".length), { fee: profile?.fee, dueDay: profile?.dueDay, status: enrollmentStatus(profile?.status) }];
     }));
     const payments = Object.fromEntries(monthDocs.docs
       .filter((doc) => doc.data().kind === "payment")

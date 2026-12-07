@@ -11,7 +11,7 @@ export const STUDENT_PROFILE_FIELDS = [
 
 export const ENROLLMENT_STATUSES = ["재원", "휴관", "퇴관"] as const;
 export type EnrollmentStatus = typeof ENROLLMENT_STATUSES[number];
-export type StudentProfileSummary = { status: EnrollmentStatus; guardianName: string };
+export type StudentProfileSummary = { status: EnrollmentStatus; guardianName: string; joinedOn: string };
 
 export function enrollmentStatus(value: unknown): EnrollmentStatus {
   return value === "휴관" || value === "퇴관" ? value : "재원";

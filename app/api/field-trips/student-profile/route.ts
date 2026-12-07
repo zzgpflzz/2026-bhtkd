@@ -75,6 +75,7 @@ export async function GET(request: NextRequest) {
         return [doc.id.slice("profile_".length), {
           status: enrollmentStatus(profile?.status),
           guardianName: typeof profile?.guardianName === "string" ? profile.guardianName : "",
+          joinedOn: typeof profile?.joinedOn === "string" && DATE.test(profile.joinedOn) ? profile.joinedOn : "",
         }];
       }));
       return respond({ profiles });
