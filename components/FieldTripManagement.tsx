@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { Student } from "../lib/types";
 
 type Entry = {
   id: string;
@@ -11,10 +10,10 @@ type Entry = {
   amount: string;
 };
 
-type TripEvent = { id: string; name: string; entries: Entry[] };
+type TripEvent = { id: string; name: string; fee?: string; entries: Entry[] };
 type MonthData = { events: TripEvent[] };
 
-const EMPTY_ENTRY: Entry = { id: "", name: "", paid: false, amount: "" };
+const EMPTY_ENTRY = { id: "", name: "" };
 const KEY_PREFIX = "bhtkd.fieldTrips.";
 const money = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
 
@@ -30,7 +29,7 @@ function parseMonth(saved: string | null): MonthData {
   throw new Error("Invalid field trip data");
 }
 
-export default function FieldTripManagement({ students, onAuthChange }: { students: Student[]; onAuthChange: (authenticated: boolean) => void }) {
+export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (authenticated: boolean) => void }) {
   const [period, setPeriod] = useState(() => {
     const parts = new Intl.DateTimeFormat("ko-KR", {
       timeZone: "Asia/Seoul", year: "numeric", month: "numeric",
@@ -50,6 +49,8 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
   const [localEvents, setLocalEvents] = useState<TripEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState("");
   const [eventName, setEventName] = useState("");
+  const [eventFee, setEventFee] = useState("");
+  const [legacyFee, setLegacyFee] = useState("");
   const [form, setForm] = useState(EMPTY_ENTRY);
   const [error, setError] = useState("");
   const ready = monthData?.key === key;
@@ -57,7 +58,9 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
   const selectedEvent = events.find((trip) => trip.id === selectedEventId) ?? events[0];
   const entries = selectedEvent?.entries ?? [];
   const paidCount = entries.filter((entry) => entry.paid).length;
-  const total = entries.reduce((sum, entry) => sum + (entry.paid ? Number(entry.amount) : 0), 0);
+  const amountFor = (entry: Entry) => entry.amount || selectedEvent?.fee || "";
+  const expectedTotal = entries.reduce((sum, entry) => sum + Number(amountFor(entry)), 0);
+  const total = entries.reduce((sum, entry) => sum + (entry.paid ? Number(amountFor(entry)) : 0), 0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,6 +94,8 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
     setError("");
     setSelectedEventId("");
     setEventName("");
+    setEventFee("");
+    setLegacyFee("");
     setPeriod({ year, month });
   }
 
@@ -164,23 +169,33 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
   async function addEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = eventName.trim();
-    if (!name) return;
-    const trip = { id: crypto.randomUUID(), name, entries: [] };
+    if (!name || !/^\d{1,9}$/.test(eventFee)) return;
+    const trip = { id: crypto.randomUUID(), name, fee: eventFee, entries: [] };
     if (await saveMonth((previous) => ({ events: [...previous.events, trip] }))) {
       setSelectedEventId(trip.id);
       setEventName("");
+      setEventFee("");
+      setLegacyFee("");
       setForm(EMPTY_ENTRY);
     }
+  }
+
+  async function setExistingEventFee(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedEvent || selectedEvent.fee !== undefined || !/^\d{1,9}$/.test(legacyFee)) return;
+    if (await saveMonth((previous) => ({ events: previous.events.map((trip) =>
+      trip.id === selectedEvent.id ? { ...trip, fee: legacyFee } : trip,
+    ) }))) setLegacyFee("");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = form.name.trim();
     if (!name) return;
-    const entry = { ...form, name, id: form.id || crypto.randomUUID() };
+    const id = form.id || crypto.randomUUID();
     if (await saveEntries((previous) => form.id
-      ? previous.map((item) => item.id === form.id ? entry : item)
-      : [...previous, entry])) setForm(EMPTY_ENTRY);
+      ? previous.map((item) => item.id === id ? { ...item, name } : item)
+      : [...previous, { id, name, paid: false, amount: "" }])) setForm(EMPTY_ENTRY);
   }
 
   if (status !== "ready") {
@@ -228,16 +243,22 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
               <select disabled={busy} value={selectedEvent?.id ?? ""} onChange={(event) => {
                 setSelectedEventId(event.target.value);
                 setForm(EMPTY_ENTRY);
+                setLegacyFee("");
               }} className="form-input mt-1 w-full">
                 {events.map((trip) => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
               </select>
             </label>
           )}
-          <form onSubmit={addEvent} className="flex items-end gap-2">
+          <form onSubmit={addEvent} className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1 text-sm text-ink-soft">
               새 행사 이름
               <input required maxLength={80} value={eventName} onChange={(event) => setEventName(event.target.value)}
                 placeholder="예) 겨울 눈썰매 체험" className="form-input mt-1 w-full" />
+            </label>
+            <label className="w-28 text-sm text-ink-soft">
+              1인 참가비 (원)
+              <input required type="number" min="0" max="999999999" step="1" value={eventFee}
+                onChange={(event) => setEventFee(event.target.value)} className="form-input mt-1 w-full" />
             </label>
             <button type="submit" disabled={!ready || busy} className="shrink-0 border border-line px-3 py-2 text-sm disabled:opacity-50">행사 추가</button>
           </form>
@@ -255,12 +276,27 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
 
       {selectedEvent && (
         <div key={selectedEvent.id} className="space-y-5">
-        <h2 className="text-lg font-semibold text-ink">{selectedEvent.name}</h2>
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-ink">{selectedEvent.name}</h2>
+            {selectedEvent.fee !== undefined && <p className="text-sm text-muted">1인 참가비 {money.format(Number(selectedEvent.fee))}</p>}
+          </div>
+          {selectedEvent.fee === undefined && (
+            <form onSubmit={setExistingEventFee} className="flex items-end gap-2">
+              <label className="text-sm text-ink-soft">1인 참가비 (원)
+                <input required type="number" min="0" max="999999999" step="1" value={legacyFee}
+                  onChange={(event) => setLegacyFee(event.target.value)} className="form-input mt-1 block w-32" />
+              </label>
+              <button type="submit" disabled={busy} className="rounded border border-line px-3 py-2 text-sm">참가비 설정</button>
+            </form>
+          )}
+        </div>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {[
             ["참가 인원", entries.length + "명"],
             ["결제 완료", paidCount + "명"],
             ["미결제", entries.length - paidCount + "명"],
+            ["전체 참가비", money.format(expectedTotal)],
             ["받은 금액", money.format(total)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-lg border border-line bg-paper p-3 sm:p-4">
@@ -272,26 +308,11 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
 
         <form onSubmit={submit} className="space-y-3 rounded-xl border border-line bg-paper p-4 sm:p-5">
           <h2 className="font-semibold text-ink">{form.id ? "참가 기록 수정" : "참가 학생 추가"}</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="text-sm text-ink-soft">
-              학생 이름
-              <input required maxLength={80} list="field-trip-students" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="form-input mt-1 w-full" />
-              <datalist id="field-trip-students">
-                {Array.from(new Set(students.map((student) => student.name))).map((name) => <option key={name} value={name} />)}
-              </datalist>
-            </label>
-            <label className="text-sm text-ink-soft">
-              결제 상태
-              <select value={form.paid ? "paid" : "unpaid"} onChange={(event) => setForm({ ...form, paid: event.target.value === "paid" })} className="form-input mt-1 w-full">
-                <option value="unpaid">미결제</option>
-                <option value="paid">결제 완료</option>
-              </select>
-            </label>
-            <label className="text-sm text-ink-soft">
-              금액 (원)
-              <input type="number" min="0" max="999999999" step="1" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className="form-input mt-1 w-full" />
-            </label>
-          </div>
+          <label className="block text-sm text-ink-soft">
+            학생 이름
+            <input required maxLength={80} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })}
+              className="form-input mt-1 w-full max-w-sm" />
+          </label>
           <div className="flex justify-end gap-2">
             {form.id && <button type="button" onClick={() => setForm(EMPTY_ENTRY)} className="border border-line px-4 py-2 text-sm">취소</button>}
             <button type="submit" disabled={!ready || busy} className="bg-ink px-4 py-2 text-sm text-paper disabled:opacity-50">{form.id ? "수정 저장" : "명단에 추가"}</button>
@@ -308,10 +329,19 @@ export default function FieldTripManagement({ students, onAuthChange }: { studen
               {entries.map((entry) => (
                 <tr key={entry.id} className="border-t border-line">
                   <th scope="row" className="px-3 py-2 font-medium">{entry.name}</th>
-                  <td className="px-3 py-2">{entry.paid ? "결제 완료" : "미결제"}</td>
-                  <td className="px-3 py-2">{entry.amount ? money.format(Number(entry.amount)) : "—"}</td>
+                  <td className="px-3 py-2">
+                    <label className="inline-flex items-center gap-2">
+                      <input type="checkbox" checked={entry.paid} disabled={busy} aria-label={entry.name + " 납부 확인"}
+                        onChange={(event) => {
+                          const paid = event.target.checked;
+                          void saveEntries((previous) => previous.map((item) => item.id === entry.id ? { ...item, paid } : item));
+                        }} />
+                      {entry.paid ? "결제 완료" : "미결제"}
+                    </label>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">{amountFor(entry) ? money.format(Number(amountFor(entry))) : "—"}</td>
                   <td className="space-x-3 px-3 py-2">
-                    <button type="button" onClick={() => setForm(entry)} className="underline">수정</button>
+                    <button type="button" onClick={() => setForm({ id: entry.id, name: entry.name })} className="underline">수정</button>
                     <button type="button" onClick={async () => {
                       if (confirm(entry.name + " 학생의 참가 기록을 삭제할까요?")
                         && await saveEntries((previous) => previous.filter((item) => item.id !== entry.id))
