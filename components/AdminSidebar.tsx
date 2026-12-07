@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { GripVertical, Pencil, ArrowLeft, User, Calendar, Award, Phone, MessageSquare, DollarSign, Menu, X, Trophy, ClipboardList, Timer, MapPin, Medal, ChevronDown, ChevronRight, Folder, FolderPlus, Trash2 } from "lucide-react";
+import { GripVertical, Pencil, ArrowLeft, User, Calendar, Award, DollarSign, Menu, X, Trophy, ClipboardList, Timer, MapPin, Medal, ChevronDown, ChevronRight, Folder, FolderPlus, Trash2 } from "lucide-react";
 
 const MENU_ITEMS = [
   { id: "students", icon: User, label: "학생 관리" },
@@ -10,8 +10,6 @@ const MENU_ITEMS = [
   { id: "kukkiwon", icon: Award, label: "국기원 관리" },
   { id: "vehicle", icon: Calendar, label: "차량 관리" },
   { id: "attendance", icon: Award, label: "출석체크" },
-  { id: "contacts", icon: Phone, label: "학부모 연락처" },
-  { id: "consult", icon: MessageSquare, label: "학부모 상담일지" },
   { id: "tuition", icon: DollarSign, label: "원비 관리" },
   { id: "fieldTrips", icon: MapPin, label: "체험학습" },
   { id: "medalAwards", icon: Medal, label: "메달 수상 현황" },
