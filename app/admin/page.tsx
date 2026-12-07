@@ -942,7 +942,7 @@ export default function AdminPage() {
         )}
 
         {activeTab === "fieldTrips" && (
-          <FieldTripManagement students={students} onAuthChange={setAuthed} />
+          <FieldTripManagement onAuthChange={setAuthed} />
         )}
 
         {activeTab === "kukkiwon" && (
