@@ -18,8 +18,6 @@ import {
 import AdminSidebar from "../../components/AdminSidebar";
 import VehicleManagement from "../../components/VehicleManagement";
 import AttendanceWithTabs from "../../components/AttendanceWithTabs";
-import ParentContact from "../../components/ParentContact";
-import ConsultManagement from "../../components/ConsultManagement";
 import TuitionManagement from "../../components/TuitionManagement";
 import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
 import { ENROLLMENT_STATUSES, STUDENT_PROFILE_API, enrollmentStatus, type EnrollmentStatus, type StudentProfile, type StudentProfileSummary } from "../../lib/student-profile";
@@ -121,7 +119,7 @@ export default function AdminPage() {
   const [pwError, setPwError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "contacts" | "consult" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "examManagement" | "medalAwards" | "kukkiwon">("students");
+  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "examManagement" | "medalAwards" | "kukkiwon">("students");
 
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
@@ -932,14 +930,6 @@ export default function AdminPage() {
 
         {activeTab === "attendance" && (
           <AttendanceWithTabs />
-        )}
-
-        {activeTab === "contacts" && (
-          <ParentContact />
-        )}
-
-        {activeTab === "consult" && (
-          <ConsultManagement />
         )}
 
         {activeTab === "tuition" && (
