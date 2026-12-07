@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Student } from "../lib/types";
-import type { StudentProfile } from "../lib/student-profile";
+import { enrollmentStatus, type StudentProfile } from "../lib/student-profile";
 
 const API = "/api/tuition-private";
 const METHODS = ["현금", "은행", "카드"] as const;
@@ -14,7 +14,7 @@ type ManualEdit = ManualCharge & { id: string };
 
 type TuitionData = {
   manual: Record<string, ManualCharge>;
-  profiles: Record<string, Pick<StudentProfile, "fee" | "dueDay">>;
+  profiles: Record<string, Pick<StudentProfile, "fee" | "dueDay" | "status">>;
   payments: Record<string, Payment>;
   previous: Record<string, { paid: boolean; fee?: number; dueDate?: string; paidOn?: string }>;
 };
@@ -195,7 +195,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const server = useProtectedData<TuitionData>("?month=" + encodeURIComponent(month));
   const data = server.data;
 
-  const rows = data ? students.map((student) => {
+  const rows = data ? students.filter((student) => enrollmentStatus(data.profiles[student.id]?.status) === "재원").map((student) => {
     const profile = data.profiles[student.id];
     const previous = data.previous[student.id];
     const payment = data.payments[student.id];
