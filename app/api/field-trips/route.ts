@@ -63,6 +63,7 @@ function parseEvents(value: unknown) {
   for (const event of value) {
     if (!record(event) || !validText(event.id, 100) || ids.has(event.id)
       || !validText(event.name, 80) || !Array.isArray(event.entries)) return null;
+    if (event.fee !== undefined && (typeof event.fee !== "string" || !/^\d{1,9}$/.test(event.fee))) return null;
     ids.add(event.id);
     const entryIds = new Set<string>();
     const entries = [];
@@ -73,7 +74,7 @@ function parseEvents(value: unknown) {
       entryIds.add(entry.id);
       entries.push({ id: entry.id, name: entry.name, paid: entry.paid, amount: entry.amount });
     }
-    events.push({ id: event.id, name: event.name, entries });
+    events.push({ id: event.id, name: event.name, entries, ...(typeof event.fee === "string" ? { fee: event.fee } : {}) });
   }
   return events;
 }
