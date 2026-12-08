@@ -56,7 +56,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
   const ready = monthData?.key === key;
   const events = ready ? monthData.events : [];
   const selectedEvent = events.find((trip) => trip.id === selectedEventId) ?? events[0];
-  const entries = selectedEvent?.entries ?? [];
+  const entries = [...(selectedEvent?.entries ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ko-KR"));
   const paidCount = entries.filter((entry) => entry.paid).length;
   const amountFor = (entry: Entry) => entry.amount || selectedEvent?.fee || "";
   const expectedTotal = entries.reduce((sum, entry) => sum + Number(amountFor(entry)), 0);
