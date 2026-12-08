@@ -16,7 +16,7 @@ const VIEWS = [
   ["kukkiwon", "국기원 대상자"], ["history", "완료 이력"],
 ] as const;
 type View = typeof VIEWS[number][0];
-type Round = { state: ExamState; revision: number; historyMonths: string[] };
+type Round = { state: ExamState; revision: number; historyMonths: string[]; inactiveIds: string[] };
 
 const ERRORS: Record<string, string> = {
   revision_conflict: "다른 직원이 이 회차를 수정했어요. 최신 기록을 불러왔으니 다시 확인해 주세요.",
@@ -31,7 +31,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
   onAuthChange: (authenticated: boolean) => void;
   demo?: boolean;
 }) {
-  const [round, setRound] = useState<Round | null>(() => demo ? { state: initialExamState(), revision: 0, historyMonths: [] } : null);
+  const [round, setRound] = useState<Round | null>(() => demo ? { state: initialExamState(), revision: 0, historyMonths: [], inactiveIds: [] } : null);
   const [demoHistory, setDemoHistory] = useState<Record<string, ExamHistory>>({});
   const [view, setView] = useState<View>("color");
   const [busy, setBusy] = useState(false);
@@ -106,6 +106,11 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
         }
       } else if (change.action === "result") {
         state.results[String(change.studentId)] = change.value as Result;
+      } else if (change.action === "bulk_pass" && Array.isArray(change.ids)) {
+        for (const id of change.ids) {
+          const previous = state.results[id] ?? DEFAULT_RESULT;
+          if (previous.result === "대기") state.results[id] = { ...previous, result: "합격" };
+        }
       } else if (change.action === "complete") {
         const rows = active.flatMap((student) => {
           const grade = student.currentGrade;
@@ -125,7 +130,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
       }
       setError("");
       setMessage("");
-      setRound({ state, revision: round.revision + 1, historyMonths });
+      setRound({ ...round, state, revision: round.revision + 1, historyMonths });
       return true;
     }
     setBusy(true);
@@ -148,7 +153,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
       }
       const historyMonths = change.action === "complete"
         ? [...round.historyMonths, round.state.settings.month].sort().reverse() : round.historyMonths;
-      setRound({ ...result, historyMonths });
+      setRound({ ...round, ...result, historyMonths });
       return true;
     } catch {
       setError("심사 기록을 저장하지 못했어요. 다시 시도해 주세요.");
@@ -168,7 +173,8 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
   );
 
   const { settings, profiles, results, grades } = round.state;
-  const roster = students.map((student) => ({
+  const inactive = new Set(round.inactiveIds);
+  const roster = students.filter((student) => !inactive.has(student.id)).map((student) => ({
     ...student, currentGrade: examGrade(grades, student.id, student.currentGrade),
   })).sort((a, b) => {
     const order = (student: Student) => validGrade(student.currentGrade) ? gradeOrder(student.currentGrade) : 999;
@@ -197,6 +203,17 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
   }
 
   const examView = view === "color" || view === "black";
+  const eligibleIds = new Set(active.map((student) => student.id));
+  const waitingIds = visible.filter((student) => eligibleIds.has(student.id)
+    && (results[student.id] ?? DEFAULT_RESULT).result === "대기").map((student) => student.id);
+
+  async function passWaiting() {
+    if (!examView || !waitingIds.length || busy) return;
+    if (!confirm("현재 표에 표시된 대기 학생 " + waitingIds.length + "명을 합격으로 변경할까요?")) return;
+    if (await save({ action: "bulk_pass", group: view, ids: waitingIds })) {
+      setMessage("표시된 대기 학생의 결과를 합격으로 변경했어요.");
+    }
+  }
   const columns = examView
     ? ["이름", "현재 단계", "상태", ...(view === "black" ? ["취득일"] : []), "승급 후", "심사비", "합격 여부", "납부", "비고"]
     : ["이름", "현재 단계", "대상 조건", "티콘 아이디", "생년월일", "비고"];
@@ -228,6 +245,12 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
         {view !== "history" && <input type="search" aria-label="학생 이름 검색" value={search}
           onChange={(event) => setSearch(event.target.value)} placeholder="이름 검색" className="form-input" />}
       </div>
+      {examView && (
+        <button type="button" disabled={busy || !waitingIds.length} onClick={passWaiting}
+          className="rounded border border-line px-3 py-2 text-sm disabled:opacity-50">
+          대기 → 합격 일괄 변경 ({waitingIds.length}명)
+        </button>
+      )}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="text-sm text-ink">{message}</p>}
       {view === "history" ? (
