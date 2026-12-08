@@ -529,7 +529,7 @@ function MedalExcelTable({ students, book, month }: {
           <div className="flex h-full min-h-0 flex-col gap-3 p-3 sm:p-4">
             <header className="flex items-center justify-between gap-3">
               <h2 id="medal-expanded-title" className="text-lg font-semibold">메달 수상 현황 · 엑셀식 보기</h2>
-              <button type="button" onClick={() => dialog.current?.close()}
+              <button type="button" autoFocus onClick={() => dialog.current?.close()}
                 className="shrink-0 rounded border border-line px-3 py-2 text-sm hover:bg-line-soft">닫기</button>
             </header>
             <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-line">{table}</div>
