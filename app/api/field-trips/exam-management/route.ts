@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
+import { enrollmentStatus } from "@/lib/student-profile";
+import { TUITION_COLLECTION, read as readTuition } from "@/lib/tuition-storage";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { authorize, respond } from "@/lib/staff-storage";
-import { ACTIVE_EXAM as ACTIVE, EXAM_COLLECTION as COLLECTION, decode, encode, readState } from "@/lib/exam-management-storage";
+import { ACTIVE_EXAM as ACTIVE, EXAM_COLLECTION as COLLECTION, decode, encode, enrollmentProfiles, inactiveStudentIds, readState } from "@/lib/exam-management-storage";
 import {
   DEFAULT_PROFILE, DEFAULT_RESULT, PERIOD, RESULTS, STATUSES, examGrade, gradeOrder,
   isColorGrade, nextExamGrade, nextExamMonth, validGrade,
@@ -17,16 +19,20 @@ export async function GET(request: NextRequest) {
   const denied = authorize(request);
   if (denied) return denied;
   try {
-    const collection = getAdminDb().collection(COLLECTION);
+    const db = getAdminDb();
+    const collection = db.collection(COLLECTION);
     const month = request.nextUrl.searchParams.get("history");
     if (month !== null) {
       if (!PERIOD.test(month)) return respond({ error: "invalid_month" }, 400);
       const history = decode<ExamHistory>(await collection.doc(month).get());
       return respond({ history }, history ? 200 : 404);
     }
-    const [doc, documents] = await Promise.all([collection.doc(ACTIVE).get(), collection.listDocuments()]);
+    const [doc, documents, enrollment] = await Promise.all([
+      collection.doc(ACTIVE).get(), collection.listDocuments(), enrollmentProfiles(db).get(),
+    ]);
     return respond({
       state: readState(doc),
+      inactiveIds: inactiveStudentIds(enrollment.docs),
       revision: doc.data()?.revision ?? 0,
       historyMonths: documents.map((item) => item.id).filter((id) => PERIOD.test(id)).sort().reverse(),
     });
@@ -94,7 +100,13 @@ export async function PUT(request: NextRequest) {
           return { error: "invalid_student", status: 400 } as const;
         }
         const student = db.collection("students").doc(body.studentId);
-        const original = await transaction.get(student);
+        const [original, enrollment] = await Promise.all([
+          transaction.get(student),
+          transaction.get(db.collection(TUITION_COLLECTION).doc("profile_" + body.studentId)),
+        ]);
+        if (enrollmentStatus(readTuition(enrollment)?.status) !== "재원") {
+          return { error: "inactive_student", status: 409 } as const;
+        }
         if (!original.exists) return { error: "invalid_student", status: 400 } as const;
         if (body.action === "profile") {
           const value = readProfile(body.value);
@@ -116,19 +128,41 @@ export async function PUT(request: NextRequest) {
           if (value.result === "대기" && !value.paid && !value.note) delete state.results[body.studentId];
           else state.results[body.studentId] = value;
         }
+      } else if (body.action === "bulk_pass") {
+        const ids = body.ids;
+        const group = body.group;
+        if (!Array.isArray(ids) || !ids.length || ids.length > 450
+          || !ids.every((id) => typeof id === "string" && STUDENT_ID.test(id))
+          || (group !== "color" && group !== "black")) return { error: "invalid_request", status: 400 } as const;
+        const [students, enrollment] = await Promise.all([
+          transaction.getAll(...[...new Set<string>(ids)].map((id) => db.collection("students").doc(id))),
+          transaction.get(enrollmentProfiles(db)),
+        ]);
+        const inactive = new Set(inactiveStudentIds(enrollment.docs));
+        for (const student of students) {
+          const grade = examGrade(state.grades, student.id, student.data()?.currentGrade);
+          const previous = state.results[student.id] ?? DEFAULT_RESULT;
+          if (!student.exists || inactive.has(student.id) || !grade || grade === "4품"
+            || isColorGrade(grade) !== (group === "color")
+            || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상"
+            || previous.result !== "대기") continue;
+          state.results[student.id] = { ...previous, result: "합격" };
+        }
       } else if (body.action === "complete") {
         if (!object(body.grades)) return { error: "invalid_request", status: 400 } as const;
         const archive = collection.doc(state.settings.month);
-        const [existing, students] = await Promise.all([
+        const [existing, students, enrollment] = await Promise.all([
           transaction.get(archive),
           transaction.get(db.collection("students")),
+          transaction.get(enrollmentProfiles(db)),
         ]);
+        const inactive = new Set(inactiveStudentIds(enrollment.docs));
         if (existing.exists) return { error: "already_completed", status: 409 } as const;
         const rows: RecordedResult[] = [];
         for (const student of students.docs) {
           const value = student.data();
           const grade = examGrade(state.grades, student.id, value.currentGrade);
-          if (!grade || grade === "4품" || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상") continue;
+          if (inactive.has(student.id) || !grade || grade === "4품" || (state.profiles[student.id] ?? DEFAULT_PROFILE).status !== "정상") continue;
           if (body.grades[student.id] !== grade) return { error: "grade_changed", status: 409 } as const;
           rows.push({
             ...(state.results[student.id] ?? DEFAULT_RESULT), id: student.id, name: String(value.name ?? ""),

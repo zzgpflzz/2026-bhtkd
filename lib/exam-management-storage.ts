@@ -1,4 +1,6 @@
-import type { DocumentSnapshot } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
+import { TUITION_COLLECTION, read as readTuition } from "./tuition-storage";
+import { enrollmentStatus } from "./student-profile";
 import { seal, unseal } from "./staff-storage";
 import { initialExamState, type ExamHistory, type ExamState } from "./exam-management";
 
@@ -19,3 +21,12 @@ export function encode(value: ExamState | ExamHistory, id: string, revision: num
   return { revision, payload: seal(value, EXAM_COLLECTION + ":" + id, revision) };
 }
 
+
+export function enrollmentProfiles(db: Firestore) {
+  return db.collection(TUITION_COLLECTION).where("kind", "==", "profile");
+}
+
+export function inactiveStudentIds(documents: DocumentSnapshot[]) {
+  return documents.filter((doc) => doc.id.startsWith("profile_") &&
+    enrollmentStatus(readTuition(doc)?.status) !== "재원").map((doc) => doc.id.slice("profile_".length));
+}
