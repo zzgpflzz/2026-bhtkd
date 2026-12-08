@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Award, Medal as MedalIcon, Plus, Trophy as TrophyIcon } from "lucide-react";
 import {
@@ -438,6 +438,9 @@ const EXCEL_GROUPS = [
 function MedalExcelTable({ students, book, month }: {
   students: StudentRow[]; book: MedalBook; month: string;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+
   const groups = EXCEL_GROUPS.map((group) => ({
     ...group, students: students.filter((student) => group.grades.includes(student.gradeOrder)),
   }));
@@ -446,9 +449,13 @@ function MedalExcelTable({ students, book, month }: {
   const displayed = groups.filter((group) => group.students.length);
   if (!displayed.length) return <p className="rounded-xl border border-line p-5 text-center text-sm text-muted">조건에 맞는 학생이 없어요.</p>;
   const rowCount = Math.max(...displayed.map((group) => group.students.length));
-  return (
-    <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">
-      <table className="w-full border-separate border-spacing-0 text-xs">
+  const table = (
+      <table className="w-full table-fixed border-separate border-spacing-0 text-xs"
+        style={{ minWidth: displayed.length * (MEDALS_PER_TROPHY + 1) * 62 }}>
+        <colgroup>
+          {displayed.flatMap((group) => Array.from({ length: MEDALS_PER_TROPHY + 1 }, (_, index) =>
+            <col key={group.name + index} style={{ width: 100 / (displayed.length * (MEDALS_PER_TROPHY + 1)) + "%" }} />))}
+        </colgroup>
         <caption className="sr-only">학년별 메달 수상 현황</caption>
         <thead className="sticky top-0 z-10">
           <tr>{displayed.map((group) => (
@@ -466,7 +473,7 @@ function MedalExcelTable({ students, book, month }: {
         </thead>
         <tbody>
           {Array.from({ length: rowCount }, (_, index) => (
-            <tr key={index}>
+            <tr key={index} className="h-11">
               {displayed.map((group) => {
                 const student = group.students[index];
                 const record = student ? readMedalRecord(book, student.id) : null;
@@ -475,21 +482,21 @@ function MedalExcelTable({ students, book, month }: {
                 const background = due > 0 ? "bg-amber-50" : "bg-paper";
                 return (
                   <Fragment key={group.name}>
-                    <td className={"min-w-[72px] whitespace-nowrap border-b border-r border-line px-2 py-1.5 align-middle " + background}>
+                    <td className={"h-11 overflow-hidden border-b border-r border-line px-1.5 align-middle " + background}>
                       {student && <div className="font-medium text-ink">
-                        {student.name}
-                        {due > 0 && <span className="mt-0.5 block text-[10px] font-semibold text-amber-800">{due}개 지급 대기</span>}
+                        <span className="block truncate" title={student.name}>{student.name}</span>
+                        {due > 0 && <span className="mt-0.5 block truncate text-[10px] font-semibold text-amber-800">{due}개 지급 대기</span>}
                       </div>}
                     </td>
                     {Array.from({ length: MEDALS_PER_TROPHY }, (_, slot) => {
                       const medal = current[slot];
                       const highlight = !!month && medal?.month === month;
-                      return <td key={slot} className={"min-w-[58px] max-w-[92px] border-b border-line px-1.5 py-1.5 text-center align-middle "
+                      return <td key={slot} className={"h-11 overflow-hidden border-b border-line px-1 text-center align-middle "
                         + (slot === MEDALS_PER_TROPHY - 1 ? "border-r-2 " : "border-r ")
                         + (highlight ? "bg-sky-100 " : background)}
                         title={medal ? formatMonth(medal.month) + " · " + medal.title + (medal.subject ? " · " + medal.subject : "") : undefined}>
                         {medal && <>
-                          <span className="block break-words font-medium leading-tight">{medal.subject || medal.title}</span>
+                          <span className="block truncate font-medium leading-tight">{medal.subject || medal.title}</span>
                           <span className="mt-0.5 block whitespace-nowrap text-[10px] text-muted">
                             {medal.month ? Number(medal.month.slice(5)) + "월" : "월 미기록"}
                           </span>
@@ -503,6 +510,32 @@ function MedalExcelTable({ students, book, month }: {
           ))}
         </tbody>
       </table>
+  );
+
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <button type="button" className="rounded border border-line px-3 py-2 text-sm hover:bg-line-soft"
+          onClick={() => {
+            if (!dialog.current) return;
+            dialog.current.showModal();
+            setExpanded(true);
+          }}>크게 보기</button>
+      </div>
+      {!expanded && <div className="max-h-[65vh] overflow-auto rounded-xl border border-line">{table}</div>}
+      <dialog ref={dialog} onClose={() => setExpanded(false)} aria-labelledby="medal-expanded-title"
+        className="fixed inset-0 m-0 h-[100dvh] max-h-none w-screen max-w-none border-0 bg-paper p-0 text-ink">
+        {expanded && (
+          <div className="flex h-full min-h-0 flex-col gap-3 p-3 sm:p-4">
+            <header className="flex items-center justify-between gap-3">
+              <h2 id="medal-expanded-title" className="text-lg font-semibold">메달 수상 현황 · 엑셀식 보기</h2>
+              <button type="button" onClick={() => dialog.current?.close()}
+                className="shrink-0 rounded border border-line px-3 py-2 text-sm hover:bg-line-soft">닫기</button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-line">{table}</div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }
