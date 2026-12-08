@@ -3,7 +3,7 @@ import type { DocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { authorize, respond, seal, unseal } from "@/lib/staff-storage";
 import { examGrade, isKukkiwonCandidate } from "@/lib/exam-management";
-import { ACTIVE_EXAM, EXAM_COLLECTION, readState } from "@/lib/exam-management-storage";
+import { ACTIVE_EXAM, EXAM_COLLECTION, enrollmentProfiles, inactiveStudentIds, readState } from "@/lib/exam-management-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -100,9 +100,12 @@ export async function PUT(request: NextRequest) {
         let docs: DocumentSnapshot[];
         if (change.action === "import-candidates") {
           const { grades, profiles } = readState(examDoc);
-          const students = await transaction.get(roster);
+          const [students, enrollment] = await Promise.all([
+            transaction.get(roster), transaction.get(enrollmentProfiles(db)),
+          ]);
+          const inactive = new Set(inactiveStudentIds(enrollment.docs));
           const candidates = students.docs.filter((doc) =>
-            isKukkiwonCandidate(examGrade(grades, doc.id, doc.data().currentGrade), profiles[doc.id]));
+            !inactive.has(doc.id) && isKukkiwonCandidate(examGrade(grades, doc.id, doc.data().currentGrade), profiles[doc.id]));
           docs = candidates.filter((doc) => !enrolled.has(doc.id));
           imported = { added: docs.length, total: candidates.length };
         } else {
