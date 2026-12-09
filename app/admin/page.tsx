@@ -190,7 +190,7 @@ export default function AdminPage() {
   }, [authed]);
 
   useEffect(() => {
-    if (!authed) return;
+    if (!authed || !["students", "vehicle", "attendance", "kukkiwon", "medalAwards"].includes(activeTab)) return;
     const controller = new AbortController();
     setProfileIndexError(false);
     fetch(STUDENT_PROFILE_API + "?index=1", { cache: "no-store", signal: controller.signal })

@@ -136,6 +136,12 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
     setBusy(true);
     setError("");
     setMessage("");
+    const optimistic = change.action === "result" && typeof change.studentId === "string";
+    if (optimistic) {
+      setRound({ ...round, state: { ...round.state, results: {
+        ...round.state.results, [String(change.studentId)]: change.value as Result,
+      } } });
+    }
     try {
       const response = await fetch(API, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -147,6 +153,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
       }
       const result = await response.json();
       if (!response.ok) {
+        if (optimistic) setRound(round);
         setError(ERRORS[result.error] ?? "심사 기록을 저장하지 못했어요.");
         if (result.error === "revision_conflict") setRetry((value) => value + 1);
         return false;
@@ -156,6 +163,7 @@ export default function ExamManagement({ students, onAuthChange, demo = false }:
       setRound({ ...round, ...result, historyMonths });
       return true;
     } catch {
+      if (optimistic) setRound(round);
       setError("심사 기록을 저장하지 못했어요. 다시 시도해 주세요.");
       return false;
     } finally {

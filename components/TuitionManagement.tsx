@@ -246,6 +246,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
     if (!data || busy) return;
     setBusy(true);
     setError("");
+    server.replace({ ...data, payments: { ...data.payments, [studentId]: { ...data.payments[studentId], ...value } } });
     try {
       const response = await fetch(API, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -256,6 +257,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
       const { payment } = await response.json();
       server.replace({ ...data, payments: { ...data.payments, [studentId]: payment } });
     } catch {
+      server.replace(data);
       setError("결제 내역을 저장하지 못했어요. 다시 시도해 주세요.");
     } finally {
       setBusy(false);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, Plus, RefreshCw, X } from "lucide-react";
 import type { Student } from "../lib/types";
 
@@ -37,6 +37,8 @@ export default function KukkiwonManagement({ students, inactiveIds, onAuthChange
   const [round, setRound] = useState<{ key: string; entries: Entry[] } | null>(null);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const savingRef = useRef(false);
+  const readRef = useRef<AbortController | null>(null);
   const [picker, setPicker] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -50,8 +52,9 @@ export default function KukkiwonManagement({ students, inactiveIds, onAuthChange
   const added = new Set(entries.map((entry) => entry.id));
 
   useEffect(() => {
-    if (busy) return;
+    if (savingRef.current) return;
     const controller = new AbortController();
+    readRef.current = controller;
     fetch(url, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (controller.signal.aborted) return;
@@ -64,17 +67,24 @@ export default function KukkiwonManagement({ students, inactiveIds, onAuthChange
         if (!controller.signal.aborted) setError("이 회차의 명단을 불러오지 못했어요.");
       });
     return () => controller.abort();
-  }, [key, url, reload, busy, onAuthChange]);
+  }, [key, url, reload, onAuthChange]);
 
   useEffect(() => {
-    const refresh = () => setReload((value) => value + 1);
+    const refresh = () => {
+      if (!savingRef.current) setReload((value) => value + 1);
+    };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, []);
 
   async function save(change: Change) {
-    if (!ready || busy) return false;
+    if (!ready || savingRef.current) return false;
+    savingRef.current = true;
+    readRef.current?.abort();
     setBusy(true);
+    if (change.action === "check") setRound({ key, entries: entries.map((entry) =>
+      entry.id === change.id ? { ...entry, [change.field]: change.value } : entry,
+    ) });
     setError("");
     setMessage("");
     try {
@@ -99,9 +109,11 @@ export default function KukkiwonManagement({ students, inactiveIds, onAuthChange
       }
       return true;
     } catch (failure) {
+      if (change.action === "check") setRound(round);
       setError(failure instanceof Error ? failure.message : "저장하지 못했어요.");
       return false;
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   }

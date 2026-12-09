@@ -99,12 +99,13 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
     setPeriod({ year, month });
   }
 
-  async function saveMonth(update: (previous: MonthData) => MonthData) {
+  async function saveMonth(update: (previous: MonthData) => MonthData, optimistic = false) {
     if (!monthData || !ready || busy) return false;
     setBusy(true);
     setError("");
     try {
       const next = update(monthData);
+      if (optimistic) setMonthData({ ...monthData, ...next });
       const response = await fetch(url, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -115,6 +116,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
         return false;
       }
       if (response.status === 409) {
+        if (optimistic) setMonthData(monthData);
         setError("다른 기기에서 이 달의 기록을 수정했어요. 최신 기록을 불러왔으니 다시 저장해 주세요.");
         setReload((value) => value + 1);
         return false;
@@ -123,6 +125,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
       setMonthData({ ...await response.json(), key });
       return true;
     } catch {
+      if (optimistic) setMonthData(monthData);
       setError("기록을 저장하지 못했어요. 다시 시도해 주세요.");
       return false;
     } finally {
@@ -154,7 +157,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
     setLocalEvents([]);
   }
 
-  async function saveEntries(update: (previous: Entry[]) => Entry[]) {
+  async function saveEntries(update: (previous: Entry[]) => Entry[], optimistic = false) {
     if (!selectedEvent) return false;
     return saveMonth((previous) => {
       if (!previous.events.some((trip) => trip.id === selectedEvent.id)) {
@@ -163,7 +166,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
       return { events: previous.events.map((trip) =>
         trip.id === selectedEvent.id ? { ...trip, entries: update(trip.entries) } : trip,
       ) };
-    });
+    }, optimistic);
   }
 
   async function addEvent(event: FormEvent<HTMLFormElement>) {
@@ -334,7 +337,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
                       <input type="checkbox" checked={entry.paid} disabled={busy} aria-label={entry.name + " 납부 확인"}
                         onChange={(event) => {
                           const paid = event.target.checked;
-                          void saveEntries((previous) => previous.map((item) => item.id === entry.id ? { ...item, paid } : item));
+                          void saveEntries((previous) => previous.map((item) => item.id === entry.id ? { ...item, paid } : item), true);
                         }} />
                       {entry.paid ? "결제 완료" : "미결제"}
                     </label>
