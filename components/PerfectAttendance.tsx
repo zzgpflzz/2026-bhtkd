@@ -9,7 +9,7 @@ import {
 } from "@/lib/storage";
 import type { AttendanceStudent } from "@/lib/types";
 
-export default function PerfectAttendance() {
+export default function PerfectAttendance({ eligible }: { eligible: (student: AttendanceStudent) => boolean }) {
   const [students, setStudents] = useState<AttendanceStudent[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -19,7 +19,7 @@ export default function PerfectAttendance() {
 
   useEffect(() => {
     loadData();
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear, selectedMonth, eligible]);
 
   async function loadData() {
     setLoading(true);
@@ -28,7 +28,7 @@ export default function PerfectAttendance() {
         selectedYear,
         selectedMonth,
       );
-      setStudents(perfectStudents);
+      setStudents(perfectStudents.filter(eligible));
     } catch (error) {
       console.error("데이터 로딩 실패:", error);
       alert("데이터를 불러오는데 실패했습니다.");
