@@ -222,7 +222,8 @@ export default function TuitionManagement({ students }: { students: Student[] })
       });
     }
   }
-  const paidCount = rows.filter((row) => row.paid).length;
+  const paidRows = rows.filter((row) => row.paid);
+  const paidCount = paidRows.length;
   const visible = rows.filter((row) =>
     (filter === "all" || row.paid === (filter === "paid"))
     && row.name.toLocaleLowerCase("ko").includes(search.trim().toLocaleLowerCase("ko")),
@@ -239,6 +240,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   });
 
   const monthlyTotal = rows.reduce((total, row) => total + (row.amount ?? 0), 0);
+  const paidTotal = paidRows.reduce((total, row) => total + (row.amount ?? 0), 0);
   const visibleTotal = visible.reduce((total, row) => total + (row.amount ?? 0), 0);
   const hasFilter = filter !== "all" || search.trim() !== "";
 
@@ -428,6 +430,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
             </div>
             <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-b-xl border-t border-line bg-paper px-4 py-3 text-sm text-ink shadow-sm">
               <p className="font-medium">월 교육비 합계 <span className="ml-2 text-base font-semibold tabular-nums">{WON.format(monthlyTotal)}</span></p>
+              <p className="font-medium">완납 금액 합계 <span className="ml-2 text-base font-semibold tabular-nums">{WON.format(paidTotal)}</span></p>
               {hasFilter && <p className="text-ink-soft">표시된 {visible.length}명 합계 <span className="ml-2 font-semibold tabular-nums text-ink">{WON.format(visibleTotal)}</span></p>}
             </div>
           </div>
