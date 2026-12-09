@@ -12,6 +12,7 @@ const MENU_ITEMS = [
   { id: "attendance", icon: Award, label: "출석체크" },
   { id: "tuition", icon: DollarSign, label: "원비 관리" },
   { id: "fieldTrips", icon: MapPin, label: "체험학습" },
+  { id: "vacationClasses", icon: Calendar, label: "방학특강" },
   { id: "medalAwards", icon: Medal, label: "메달 수상 현황" },
   { id: "awards", icon: Trophy, label: "시상식" },
   { id: "scoreboard", icon: ClipboardList, label: "점수기록판" },
