@@ -29,7 +29,7 @@ function parseMonth(saved: string | null): MonthData {
   throw new Error("Invalid field trip data");
 }
 
-export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (authenticated: boolean) => void }) {
+export default function FieldTripManagement({ onAuthChange, vacation = false }: { onAuthChange: (authenticated: boolean) => void; vacation?: boolean }) {
   const [period, setPeriod] = useState(() => {
     const parts = new Intl.DateTimeFormat("ko-KR", {
       timeZone: "Asia/Seoul", year: "numeric", month: "numeric",
@@ -40,8 +40,10 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
     };
   });
   const month = period.year + "-" + String(period.month).padStart(2, "0");
-  const key = KEY_PREFIX + month;
-  const url = "/api/field-trips?month=" + month;
+  const key = vacation ? "vacation-classes" : KEY_PREFIX + month;
+  const url = vacation ? "/api/field-trips?kind=vacation" : "/api/field-trips?month=" + month;
+  const title = vacation ? "방학특강" : "체험학습";
+  const eventLabel = vacation ? "특강" : "행사";
   const [monthData, setMonthData] = useState<(MonthData & { key: string; revision: number }) | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "setup" | "error">("loading");
   const [busy, setBusy] = useState(false);
@@ -67,7 +69,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
     setStatus("loading");
     setMonthData(null);
     try {
-      const moved = localStorage.getItem(key + ".imported") === "1";
+      const moved = vacation || localStorage.getItem(key + ".imported") === "1";
       setLocalEvents(moved ? [] : parseMonth(localStorage.getItem(key)).events);
     } catch {
       setLocalEvents([]);
@@ -87,7 +89,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
         if (!controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
-  }, [key, url, reload, onAuthChange]);
+  }, [key, url, reload, onAuthChange, vacation]);
 
   function changePeriod(year: number, month: number) {
     setForm(EMPTY_ENTRY);
@@ -205,9 +207,9 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
     return (
       <div className="space-y-2">
         <p role="status" className="text-sm text-muted">
-          {status === "loading" ? "체험학습 기록을 불러오는 중이에요."
+          {status === "loading" ? title + " 기록을 불러오는 중이에요."
             : status === "setup" ? "관리자 인증 설정을 확인해 주세요."
-            : "체험학습 기록을 불러오지 못했어요."}
+            : title + " 기록을 불러오지 못했어요."}
         </p>
         {status === "error" && <button type="button" className="underline" onClick={() => setReload((value) => value + 1)}>다시 시도</button>}
       </div>
@@ -217,12 +219,12 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
   return (
     <section className="mx-auto max-w-6xl space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">체험학습</h1>
-        <p className="mt-1 text-sm text-muted">월별 참가 명단과 결제 내역을 관리하세요. 기록은 기기 간에 공유됩니다.</p>
+        <h1 className="text-2xl font-semibold text-ink">{title}</h1>
+        <p className="mt-1 text-sm text-muted">{vacation ? "특강별 참가 명단과 결제 내역을 관리하세요." : "월별 참가 명단과 결제 내역을 관리하세요. 기록은 기기 간에 공유됩니다."}</p>
       </header>
 
       <div className="space-y-4 rounded-xl border border-line bg-paper p-4 sm:p-5">
-        <div className="flex flex-wrap gap-3">
+        {!vacation && <div className="flex flex-wrap gap-3">
           <label className="text-sm text-ink-soft">
             연도
             <select disabled={busy} value={period.year} onChange={(event) => changePeriod(Number(event.target.value), period.month)} className="form-input ml-2">
@@ -237,12 +239,12 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
                 .map((month) => <option key={month} value={month}>{month}월</option>)}
             </select>
           </label>
-        </div>
+        </div>}
 
-        <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+        <div className={"grid gap-3 sm:grid-cols-2 " + (vacation ? "" : "border-t border-line pt-4")}>
           {events.length > 0 && (
             <label className="block text-sm font-medium text-ink-soft">
-              확인할 행사
+              확인할 {eventLabel}
               <select disabled={busy} value={selectedEvent?.id ?? ""} onChange={(event) => {
                 setSelectedEventId(event.target.value);
                 setForm(EMPTY_ENTRY);
@@ -254,16 +256,16 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
           )}
           <form onSubmit={addEvent} className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1 text-sm text-ink-soft">
-              새 행사 이름
+              새 {eventLabel} 이름
               <input required maxLength={80} value={eventName} onChange={(event) => setEventName(event.target.value)}
-                placeholder="예) 겨울 눈썰매 체험" className="form-input mt-1 w-full" />
+                placeholder={vacation ? "예) 겨울방학 줄넘기 특강" : "예) 겨울 눈썰매 체험"} className="form-input mt-1 w-full" />
             </label>
             <label className="w-28 text-sm text-ink-soft">
               1인 참가비 (원)
               <input required type="number" min="0" max="999999999" step="1" value={eventFee}
                 onChange={(event) => setEventFee(event.target.value)} className="form-input mt-1 w-full" />
             </label>
-            <button type="submit" disabled={!ready || busy} className="shrink-0 border border-line px-3 py-2 text-sm disabled:opacity-50">행사 추가</button>
+            <button type="submit" disabled={!ready || busy} className="shrink-0 border border-line px-3 py-2 text-sm disabled:opacity-50">{eventLabel} 추가</button>
           </form>
         </div>
       </div>
@@ -275,7 +277,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
         </button>
       )}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {ready && !selectedEvent && <p className="text-sm text-muted">이 달의 행사를 추가하면 참가 명단을 작성할 수 있어요.</p>}
+      {ready && !selectedEvent && <p className="text-sm text-muted">{eventLabel}을 추가하면 참가 명단을 작성할 수 있어요.</p>}
 
       {selectedEvent && (
         <div key={selectedEvent.id} className="space-y-5">
@@ -324,7 +326,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
 
         <div className="overflow-x-auto rounded-xl border border-line bg-paper">
           <table className="w-full whitespace-nowrap text-left text-sm">
-            <caption className="sr-only">{period.year}년 {period.month}월 {selectedEvent.name} 참가 및 결제 명단</caption>
+            <caption className="sr-only">{!vacation && `${period.year}년 ${period.month}월 `}{selectedEvent.name} 참가 및 결제 명단</caption>
             <thead className="bg-line-soft">
               <tr>{["이름", "결제 상태", "금액", "관리"].map((label) => <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
             </thead>
@@ -354,7 +356,7 @@ export default function FieldTripManagement({ onAuthChange }: { onAuthChange: (a
                 </tr>
               ))}
               {ready && entries.length === 0 && (
-                <tr><td colSpan={4} className="px-3 py-6 text-center text-muted">이 행사에 등록한 참가 학생이 없어요.</td></tr>
+                <tr><td colSpan={4} className="px-3 py-6 text-center text-muted">이 {eventLabel}에 등록한 참가 학생이 없어요.</td></tr>
               )}
             </tbody>
           </table>
