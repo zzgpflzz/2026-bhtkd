@@ -28,6 +28,10 @@ export async function POST(request: NextRequest) {
 }
 
 function documentFor(request: NextRequest) {
+  if (request.nextUrl.searchParams.get("kind") === "vacation") {
+    const collection = process.env.VERCEL_ENV === "preview" ? "vacationClassesPreview" : "vacationClasses";
+    return getAdminDb().collection(collection).doc("vacation-classes");
+  }
   const period = request.nextUrl.searchParams.get("month") ?? "";
   return PERIOD.test(period) ? getAdminDb().collection(process.env.VERCEL_ENV === "preview" ? "fieldTripMonthsFeesPreview" : "fieldTripMonths").doc(period) : null;
 }
