@@ -24,8 +24,9 @@ function studentOrder(a: Pick<Student, "name" | "id">, b: Pick<Student, "name" |
   return a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id);
 }
 
-export default function KukkiwonManagement({ students, onAuthChange }: {
+export default function KukkiwonManagement({ students, inactiveIds, onAuthChange }: {
   students: Student[];
+  inactiveIds: ReadonlySet<string>;
   onAuthChange: (authenticated: boolean) => void;
 }) {
   const [start] = useState(initialPeriod);
@@ -42,7 +43,7 @@ export default function KukkiwonManagement({ students, onAuthChange }: {
   const ready = round?.key === key;
   const entries = ready ? round.entries : [];
   const latest = new Map(students.map((student) => [student.id, student]));
-  const rows = entries.map((entry) => {
+  const rows = entries.filter((entry) => !inactiveIds.has(entry.id)).map((entry) => {
     const student = latest.get(entry.id);
     return { ...entry, name: student?.name ?? entry.name, birthDate: student?.birthDate ?? entry.birthDate };
   }).sort(studentOrder);
