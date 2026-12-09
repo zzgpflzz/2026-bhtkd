@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import {
   Plus,
   Trash2,
@@ -190,7 +190,7 @@ export default function AdminPage() {
   }, [authed]);
 
   useEffect(() => {
-    if (!authed || activeTab !== "students") return;
+    if (!authed) return;
     const controller = new AbortController();
     setProfileIndexError(false);
     fetch(STUDENT_PROFILE_API + "?index=1", { cache: "no-store", signal: controller.signal })
@@ -258,6 +258,23 @@ export default function AdminPage() {
     setAuthed(false);
   };
 
+  const inactiveIds = useMemo(() => new Set(Object.entries(profileIndex ?? {})
+    .filter(([, profile]) => enrollmentStatus(profile.status) !== "재원").map(([id]) => id)), [profileIndex]);
+  const activeStudents = students.filter((student) => !inactiveIds.has(student.id));
+  const attendanceEligible = useMemo(() => {
+    const linked = new Map(students.map((student) => [student.id, student]));
+    const byNameYear = new Map<string, Student[]>();
+    for (const student of students) {
+      const key = searchName(student.name) + ":" + student.birthDate.slice(0, 4);
+      byNameYear.set(key, [...(byNameYear.get(key) ?? []), student]);
+    }
+    return (student: { id: string; name: string; birthYear: string }) => {
+      if (linked.has(student.id)) return !inactiveIds.has(student.id);
+      const matches = byNameYear.get(searchName(student.name) + ":" + student.birthYear) ?? [];
+      return matches.length !== 1 || !inactiveIds.has(matches[0].id);
+    };
+  }, [students, inactiveIds]);
+  const needsActiveRoster = ["vehicle", "attendance", "kukkiwon", "medalAwards"].includes(activeTab);
   const query = searchName(search);
   const studentStatus = (student: Student) => enrollmentStatus(profileIndex?.[student.id]?.status);
   const guardianName = (student: Student) => profileIndex?.[student.id]?.guardianName || student.parentName || "";
@@ -922,12 +939,17 @@ export default function AdminPage() {
           </>
         )}
 
-        {activeTab === "vehicle" && (
-          <VehicleManagement />
+        {needsActiveRoster && !profileIndex && (
+          profileIndexError ? <button type="button" className="text-sm underline" onClick={() => setProfileIndexRetry((value) => value + 1)}>재원 명단을 다시 불러오기</button>
+            : <p role="status" className="text-sm text-muted">재원 명단을 불러오는 중이에요.</p>
         )}
 
-        {activeTab === "attendance" && (
-          <AttendanceWithTabs />
+        {profileIndex && activeTab === "vehicle" && (
+          <VehicleManagement students={activeStudents} inactiveIds={inactiveIds} />
+        )}
+
+        {profileIndex && activeTab === "attendance" && (
+          <AttendanceWithTabs eligible={attendanceEligible} />
         )}
 
         {activeTab === "tuition" && (
@@ -945,12 +967,12 @@ export default function AdminPage() {
           <FieldTripManagement onAuthChange={setAuthed} />
         )}
 
-        {activeTab === "kukkiwon" && (
-          <KukkiwonManagement students={students} onAuthChange={setAuthed} />
+        {profileIndex && activeTab === "kukkiwon" && (
+          <KukkiwonManagement students={activeStudents} inactiveIds={inactiveIds} onAuthChange={setAuthed} />
         )}
 
-        {activeTab === "medalAwards" && (
-          <MedalAwards onAuthChange={setAuthed} students={students.map((student) => {
+        {profileIndex && activeTab === "medalAwards" && (
+          <MedalAwards onAuthChange={setAuthed} students={activeStudents.map((student) => {
             const grade = getSchoolGrade(student.birthDate);
             return { id: student.id, name: student.name, grade: grade.label, gradeOrder: grade.order };
           })} />
