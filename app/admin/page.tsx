@@ -119,7 +119,7 @@ export default function AdminPage() {
   const [pwError, setPwError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "examManagement" | "medalAwards" | "kukkiwon">("students");
+  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "vacationClasses" | "examManagement" | "medalAwards" | "kukkiwon">("students");
 
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
@@ -965,6 +965,10 @@ export default function AdminPage() {
 
         {activeTab === "fieldTrips" && (
           <FieldTripManagement onAuthChange={setAuthed} />
+        )}
+
+        {activeTab === "vacationClasses" && (
+          <FieldTripManagement vacation onAuthChange={setAuthed} />
         )}
 
         {profileIndex && activeTab === "kukkiwon" && (
