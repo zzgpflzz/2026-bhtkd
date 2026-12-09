@@ -344,7 +344,24 @@ export default function FieldTripManagement({ onAuthChange, vacation = false }: 
                       {entry.paid ? "결제 완료" : "미결제"}
                     </label>
                   </td>
-                  <td className="px-3 py-2 tabular-nums">{amountFor(entry) ? money.format(Number(amountFor(entry))) : "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {vacation ? (
+                      <form className="flex items-center gap-2" key={amountFor(entry)} onSubmit={(event) => {
+                        event.preventDefault();
+                        const amount = new FormData(event.currentTarget).get("amount");
+                        if (typeof amount !== "string" || !/^\d{1,9}$/.test(amount) || amount === amountFor(entry)) return;
+                        void saveEntries((previous) => previous.map((item) =>
+                          item.id === entry.id ? { ...item, amount } : item,
+                        ));
+                      }}>
+                        <input type="number" name="amount" required min="0" max="999999999" step="1"
+                          defaultValue={amountFor(entry)} disabled={busy} aria-label={entry.name + " 참가비 (원)"}
+                          className="form-input w-24" />
+                        <span className="text-muted">원</span>
+                        <button type="submit" disabled={busy} className="underline">저장</button>
+                      </form>
+                    ) : amountFor(entry) ? money.format(Number(amountFor(entry))) : "—"}
+                  </td>
                   <td className="space-x-3 px-3 py-2">
                     <button type="button" onClick={() => setForm({ id: entry.id, name: entry.name })} className="underline">수정</button>
                     <button type="button" onClick={async () => {
