@@ -11,7 +11,7 @@ import {
 } from "@/lib/storage";
 import type { AttendanceStudent, AttendanceRecord, DayOfWeek } from "@/lib/types";
 
-export default function AttendanceCheck() {
+export default function AttendanceCheck({ eligible }: { eligible: (student: AttendanceStudent) => boolean }) {
   const [students, setStudents] = useState<AttendanceStudent[]>([]);
   const [todayRecords, setTodayRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +41,7 @@ export default function AttendanceCheck() {
 
   useEffect(() => {
     loadData();
-  }, [selectedDate]);
+  }, [selectedDate, eligible]);
 
   async function loadData() {
     setLoading(true);
@@ -52,7 +52,7 @@ export default function AttendanceCheck() {
       ]);
 
       const dayStudents = allStudents.filter((s) =>
-        selectedDayOfWeek ? s.attendanceDays.includes(selectedDayOfWeek) : false,
+        eligible(s) && !!selectedDayOfWeek && s.attendanceDays.includes(selectedDayOfWeek),
       );
       setStudents(dayStudents);
 

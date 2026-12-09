@@ -13,7 +13,6 @@ import {
   getVehicleStatus,
   newVehicleScheduleTemplate,
   newStudentVehicleTemplate,
-  loadStudents,
 } from "../lib/storage";
 import type {
   VehicleSchedule,
@@ -21,21 +20,15 @@ import type {
   Student,
 } from "../lib/types";
 
-export default function VehicleManagement() {
+export default function VehicleManagement({ students, inactiveIds }: { students: Student[]; inactiveIds: ReadonlySet<string> }) {
   const [schedules, setSchedules] = useState<VehicleSchedule[]>([]);
-  const [students, setStudents] = useState<Student[]>([]);
   const [selectedSchedule, setSelectedSchedule] = useState<VehicleSchedule | null>(null);
   const [editingSchedule, setEditingSchedule] = useState<VehicleSchedule | null>(null);
   const [editingVehicle, setEditingVehicle] = useState<StudentVehicleInfo | null>(null);
 
   useEffect(() => {
     (async () => {
-      const [scheduleList, studentList] = await Promise.all([
-        loadVehicleSchedules(),
-        loadStudents(),
-      ]);
-      setSchedules(scheduleList || []);
-      setStudents(studentList || []);
+      setSchedules(await loadVehicleSchedules());
     })();
   }, []);
 
@@ -174,6 +167,7 @@ export default function VehicleManagement() {
             <ScheduleDetail
               schedule={selectedSchedule}
               students={students}
+              inactiveIds={inactiveIds}
               onEditSchedule={() =>
                 setEditingSchedule({ ...selectedSchedule })
               }
@@ -222,6 +216,7 @@ export default function VehicleManagement() {
 function ScheduleDetail({
   schedule,
   students,
+  inactiveIds,
   onEditSchedule,
   onDeleteSchedule,
   onAddVehicle,
@@ -230,13 +225,15 @@ function ScheduleDetail({
 }: {
   schedule: VehicleSchedule;
   students: Student[];
+  inactiveIds: ReadonlySet<string>;
   onEditSchedule: () => void;
   onDeleteSchedule: (id: string) => Promise<void>;
   onAddVehicle: (student: Student) => void;
   onEditVehicle: (v: StudentVehicleInfo) => void;
   onDeleteVehicle: (id: string) => Promise<void>;
 }) {
-  const [vehicles, setVehicles] = useState<StudentVehicleInfo[]>([]);
+  const [savedVehicles, setVehicles] = useState<StudentVehicleInfo[]>([]);
+  const vehicles = savedVehicles.filter((vehicle) => !vehicle.studentId || !inactiveIds.has(vehicle.studentId));
   const [search, setSearch] = useState("");
 
   useEffect(() => {

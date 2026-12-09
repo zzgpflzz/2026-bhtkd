@@ -14,7 +14,7 @@ import type { AttendanceStudent, DayOfWeek } from "@/lib/types";
 
 const DAYS: DayOfWeek[] = ["월", "화", "수", "목", "금", "토"];
 
-export default function AttendanceStudentsManagement() {
+export default function AttendanceStudentsManagement({ eligible }: { eligible: (student: AttendanceStudent) => boolean }) {
   const [students, setStudents] = useState<AttendanceStudent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -23,13 +23,13 @@ export default function AttendanceStudentsManagement() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [eligible]);
 
   async function loadData() {
     setLoading(true);
     try {
       const data = await loadAttendanceStudents(true);
-      setStudents(data);
+      setStudents(data.filter(eligible));
     } catch (error) {
       console.error("데이터 로딩 실패:", error);
       alert("데이터를 불러오는데 실패했습니다.");

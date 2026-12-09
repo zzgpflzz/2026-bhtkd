@@ -3,12 +3,13 @@
 "use client";
 
 import { useState } from "react";
+import type { AttendanceStudent } from "../lib/types";
 import AttendanceCheck from "./AttendanceCheck";
 import AttendanceStudentsManagement from "./AttendanceStudentsManagement";
 import MonthlyAttendance from "./MonthlyAttendance";
 import PerfectAttendance from "./PerfectAttendance";
 
-export default function AttendanceWithTabs() {
+export default function AttendanceWithTabs({ eligible }: { eligible: (student: AttendanceStudent) => boolean }) {
   const [subTab, setSubTab] = useState<"check" | "students" | "monthly" | "perfect">("check");
 
   return (
@@ -57,10 +58,10 @@ export default function AttendanceWithTabs() {
         </button>
       </div>
 
-      {subTab === "check" && <AttendanceCheck />}
-      {subTab === "students" && <AttendanceStudentsManagement />}
-      {subTab === "monthly" && <MonthlyAttendance />}
-      {subTab === "perfect" && <PerfectAttendance />}
+      {subTab === "check" && <AttendanceCheck eligible={eligible} />}
+      {subTab === "students" && <AttendanceStudentsManagement eligible={eligible} />}
+      {subTab === "monthly" && <MonthlyAttendance eligible={eligible} />}
+      {subTab === "perfect" && <PerfectAttendance eligible={eligible} />}
     </div>
   );
 }
