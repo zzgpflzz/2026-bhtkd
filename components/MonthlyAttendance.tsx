@@ -10,7 +10,7 @@ import {
 } from "@/lib/storage";
 import type { AttendanceStudent, AttendanceRecord, DayOfWeek } from "@/lib/types";
 
-export default function MonthlyAttendance() {
+export default function MonthlyAttendance({ eligible }: { eligible: (student: AttendanceStudent) => boolean }) {
   const [students, setStudents] = useState<AttendanceStudent[]>([]);
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,7 +21,7 @@ export default function MonthlyAttendance() {
 
   useEffect(() => {
     loadData();
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear, selectedMonth, eligible]);
 
   async function loadData() {
     setLoading(true);
@@ -30,7 +30,7 @@ export default function MonthlyAttendance() {
         loadAttendanceStudents(true),
         getAttendanceRecordsByMonth(selectedYear, selectedMonth),
       ]);
-      setStudents(allStudents);
+      setStudents(allStudents.filter(eligible));
       setRecords(monthRecords);
     } catch (error) {
       console.error("데이터 로딩 실패:", error);
