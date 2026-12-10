@@ -388,7 +388,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
                         ) : row.name}
                         {row.manual && <span className="ml-2 rounded bg-line-soft px-1.5 py-0.5 text-[10px] text-muted">직접 등록</span>}
                       </th>
-                      <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate}</td>
+                      <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate.replace(/^\d{4}-\d{2}-0?(\d{1,2})$/, "$1일")}</td>
                       <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
                         {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
                       </td>
