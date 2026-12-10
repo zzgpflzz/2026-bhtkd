@@ -280,10 +280,10 @@ function PresentationContent() {
       )}
 
       {selectedAward && stage === "drumroll" && clue && (
-        <div className="relative z-10 w-full max-w-4xl px-6 text-center" aria-live="polite">
-          <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 px-6 py-16 shadow-2xl sm:py-24">
+        <div className="relative z-10 w-full max-w-[92rem] px-4 text-center sm:px-8" aria-live="polite">
+          <div className="rounded-3xl border border-yellow-300/50 bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950 flex min-h-[48svh] max-h-[85svh] flex-col justify-center overflow-y-auto px-5 py-12 shadow-2xl sm:min-h-[55svh] sm:px-10">
             <div key={clueIndex} className="clue-enter">
-              <h2 className="break-words text-4xl font-black text-white sm:text-7xl">{clue}</h2>
+              <h2 className="break-words text-[clamp(3rem,9vw,10rem)] font-black leading-tight text-white">{clue}</h2>
             </div>
             <div className="mt-8 flex justify-center gap-2" aria-hidden="true">
               {getClues(selectedAward).map((_, index) => (
