@@ -233,7 +233,13 @@ export async function PUT(request: NextRequest) {
       return respond({ manual });
     }
     if (body.kind !== "payment") return respond({ error: "invalid_request" }, 400);
-    const update: { paid?: boolean; method?: string; paidOn?: string } = {};
+    const update: { paid?: boolean; method?: string; paidOn?: string; amount?: number } = {};
+    if (body.amount !== undefined) {
+      if (typeof body.amount !== "number" || !Number.isInteger(body.amount) || body.amount < 0 || body.amount > 999999999) {
+        return respond({ error: "invalid_amount" }, 400);
+      }
+      update.amount = body.amount;
+    }
     if (typeof body.paid === "boolean") update.paid = body.paid;
     if (typeof body.method === "string" && METHODS.some((method) => method === body.method)) update.method = body.method;
     if (body.paidOn !== undefined) {
