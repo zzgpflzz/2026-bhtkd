@@ -290,6 +290,31 @@ export default function TuitionManagement({ students }: { students: Student[] })
     }
   }
 
+  async function deleteManual(id: string, name: string) {
+    if (!data || busy || !window.confirm(month + " " + name + " 항목과 납부 기록을 삭제할까요?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(API, {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month, studentId: id }),
+      });
+      if (response.status === 401) return server.refresh();
+      if (!response.ok) throw new Error("Delete failed");
+      const manual = { ...data.manual };
+      const payments = { ...data.payments };
+      delete manual[id];
+      delete payments[id];
+      server.replace({ ...data, manual, payments });
+      setManualEdit((current) => current?.id === id ? null : current);
+      setEditingAmount((current) => current === month + ":" + id ? null : current);
+    } catch {
+      setError("직접 등록한 원비를 삭제하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function sortHeader(label: string, column: SortColumn) {
     const active = sort.column === column;
     return (
@@ -388,6 +413,11 @@ export default function TuitionManagement({ students }: { students: Student[] })
                             onClick={() => { setError(""); setManualEdit({ id: row.id, ...data.manual[row.id] }); }}>{row.name}</button>
                         ) : row.name}
                         {row.manual && <span className="ml-2 rounded bg-line-soft px-1.5 py-0.5 text-[10px] text-muted">직접 등록</span>}
+                        {row.manual && (
+                          <button type="button" disabled={busy} className="ml-2 text-xs text-red-700 underline"
+                            aria-label={row.name + " 직접 등록 원비 삭제"}
+                            onClick={() => void deleteManual(row.id, row.name)}>삭제</button>
+                        )}
                       </th>
                       <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate.replace(/^\d{4}-\d{2}-0?(\d{1,2})$/, "$1일")}</td>
                       <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
