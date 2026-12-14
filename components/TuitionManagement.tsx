@@ -8,7 +8,7 @@ import { enrollmentStatus, type StudentProfile } from "../lib/student-profile";
 const API = "/api/tuition-private";
 const METHODS = ["현금", "은행", "카드"] as const;
 const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
-type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string };
+type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string; amount?: number };
 type ManualCharge = { name: string; fee: string; dueDay: string };
 type ManualEdit = ManualCharge & { id: string };
 
@@ -189,6 +189,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const [sort, setSort] = useState<{ column: SortColumn; descending: boolean }>({ column: "name", descending: false });
   const [filter, setFilter] = useState<PaymentFilter>("all");
   const [manualEdit, setManualEdit] = useState<ManualEdit | null>(null);
+  const [editingAmount, setEditingAmount] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -205,7 +206,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
       manual: false,
       name: student.name,
       dueDate: formatDueDate(month, profile?.dueDay, previous?.dueDate),
-      amount: profile?.fee ? Number(profile.fee) : previous?.fee,
+      amount: payment?.amount ?? (profile?.fee ? Number(profile.fee) : previous?.fee),
       paid,
       paidOn: paid ? payment?.paidOn ?? previous?.paidOn ?? "" : "",
       method: payment?.method ?? "",
@@ -216,7 +217,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
       const payment = data.payments[id];
       const paid = payment?.paid ?? false;
       rows.push({
-        id, manual: true, name: charge.name, amount: Number(charge.fee),
+        id, manual: true, name: charge.name, amount: payment?.amount ?? Number(charge.fee),
         dueDate: formatDueDate(month, charge.dueDay, undefined), paid,
         paidOn: paid ? payment?.paidOn ?? "" : "", method: payment?.method ?? "",
       });
@@ -390,7 +391,29 @@ export default function TuitionManagement({ students }: { students: Student[] })
                       </th>
                       <td className="border-r border-t border-line px-3 py-1.5 tabular-nums">{row.dueDate.replace(/^\d{4}-\d{2}-0?(\d{1,2})$/, "$1일")}</td>
                       <td className="border-r border-t border-line px-3 py-1.5 text-right tabular-nums">
-                        {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
+                        {editingAmount === month + ":" + row.id ? (
+                          <form className="flex items-center justify-end gap-2" onSubmit={(event) => {
+                            event.preventDefault();
+                            const value = new FormData(event.currentTarget).get("amount");
+                            if (typeof value !== "string" || !/^\d{1,9}$/.test(value)) return;
+                            setEditingAmount(null);
+                            if (Number(value) !== row.amount) void update(row.id, { amount: Number(value) });
+                          }} onKeyDown={(event) => {
+                            if (event.key === "Escape") setEditingAmount(null);
+                          }}>
+                            <input autoFocus type="number" name="amount" required min="0" max="999999999" step="1"
+                              defaultValue={row.amount} disabled={busy} aria-label={row.name + " 교육비 (원)"}
+                              className="h-8 w-28 rounded border border-line bg-paper px-2 text-right" />
+                            <button type="submit" disabled={busy} className="underline">저장</button>
+                            <button type="button" onClick={() => setEditingAmount(null)} className="text-muted">취소</button>
+                          </form>
+                        ) : (
+                          <button type="button" disabled={busy} className="underline underline-offset-2"
+                            aria-label={row.name + " 교육비 수정"}
+                            onClick={() => setEditingAmount(month + ":" + row.id)}>
+                            {typeof row.amount === "number" ? WON.format(row.amount) : "미등록"}
+                          </button>
+                        )}
                       </td>
                       <td className="border-r border-t border-line px-3 py-1.5 text-center">
                         <input type="checkbox" checked={row.paid} className="h-4 w-4 align-middle"
