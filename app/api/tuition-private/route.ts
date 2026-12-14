@@ -274,3 +274,26 @@ export async function PUT(request: NextRequest) {
     return respond({ error: "write_failed" }, 500);
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  const denied = await authorize(request);
+  if (denied) return denied;
+  const body = await request.json().catch(() => null);
+  if (!jsonObject(body) || typeof body.studentId !== "string" || !MANUAL_ID.test(body.studentId)
+    || typeof body.month !== "string" || !PERIOD.test(body.month)) {
+    return respond({ error: "invalid_request" }, 400);
+  }
+
+  try {
+    const db = getAdminDb();
+    const collection = db.collection(COLLECTION);
+    const batch = db.batch();
+    batch.delete(collection.doc(dataKey("manual", body.studentId, body.month)));
+    batch.delete(collection.doc(dataKey("payment", body.studentId, body.month)));
+    await batch.commit();
+    return respond({ deleted: true });
+  } catch (error) {
+    console.error("Manual tuition delete failed", error);
+    return respond({ error: "delete_failed" }, 500);
+  }
+}
