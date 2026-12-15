@@ -197,6 +197,12 @@ export default function FieldTripManagement({ onAuthChange, vacation = false }: 
     event.preventDefault();
     const name = form.name.trim();
     if (!name) return;
+    if (!vacation && entries.some((entry) =>
+      entry.id !== form.id && entry.name.trim().normalize("NFC") === name.normalize("NFC"),
+    )) {
+      setError("이미 등록된 아이입니다.");
+      return;
+    }
     const id = form.id || crypto.randomUUID();
     if (await saveEntries((previous) => form.id
       ? previous.map((item) => item.id === id ? { ...item, name } : item)
