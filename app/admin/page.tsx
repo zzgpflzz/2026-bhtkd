@@ -675,7 +675,13 @@ export default function AdminPage() {
     <main className="min-h-screen bg-paper text-ink flex">
       <AdminSidebar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          if (tab === "students" && activeTab !== "students") {
+            setStatusFilter("재원");
+            setSelectedForCertificate(new Set());
+          }
+          setActiveTab(tab);
+        }}
         onLogout={handleLogout}
       />
 
@@ -767,7 +773,7 @@ export default function AdminPage() {
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1 border-b border-line px-3 py-2" aria-label="재원 상태 필터">
-                  {(["전체", ...ENROLLMENT_STATUSES] as const).map((status) => (
+                  {([...ENROLLMENT_STATUSES, "전체"] as const).map((status) => (
                     <button key={status} type="button" aria-pressed={statusFilter === status}
                       onClick={() => { setStatusFilter(status); setSelectedForCertificate(new Set()); }}
                       className={`rounded px-2 py-1 text-xs ${statusFilter === status ? "bg-ink text-paper" : "text-ink-soft hover:bg-line-soft"}`}>
