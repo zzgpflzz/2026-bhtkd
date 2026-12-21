@@ -291,7 +291,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   }
 
   async function deleteManual(id: string, name: string) {
-    if (!data || busy || !window.confirm(month + " " + name + " 항목과 납부 기록을 삭제할까요?")) return;
+    if (!data || busy || !window.confirm(month + " " + name + "부터 이 항목을 삭제할까요? 선택한 달의 납부 기록도 삭제됩니다.")) return;
     setBusy(true);
     setError("");
     try {

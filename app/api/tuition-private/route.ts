@@ -165,6 +165,23 @@ function jsonObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function manualChargesForMonth(docs: DocumentSnapshot[], month: string) {
+  const latest = new Map<string, DocumentSnapshot>();
+  for (const doc of docs) {
+    const effectiveMonth = doc.get("month");
+    if (typeof effectiveMonth !== "string" || !PERIOD.test(effectiveMonth) || effectiveMonth > month) continue;
+    const id = doc.id.slice(("manual_" + effectiveMonth + "_").length);
+    if (!MANUAL_ID.test(id)) continue;
+    const previous = latest.get(id);
+    if (!previous || previous.get("month") < effectiveMonth) latest.set(id, doc);
+  }
+
+  return Object.fromEntries(Array.from(latest).flatMap(([id, doc]) => {
+    const charge = read(doc);
+    return charge && charge.removed !== true ? [[id, charge]] : [];
+  }));
+}
+
 export async function GET(request: NextRequest) {
   const denied = await authorize(request);
   if (denied) return denied;
@@ -174,9 +191,10 @@ export async function GET(request: NextRequest) {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
     if (!PERIOD.test(month)) return respond({ error: "invalid_request" }, 400);
-    const [profileDocs, monthDocs, oldDocs] = await Promise.all([
+    const [profileDocs, monthDocs, manualDocs, oldDocs] = await Promise.all([
       collection.where("kind", "==", "profile").get(),
       collection.where("month", "==", month).get(),
+      collection.where("kind", "==", "manual").get(),
       process.env.VERCEL_ENV === "production" ? db.collection("tuitions").where("month", "==", month).get() : null,
     ]);
     const legacy = new Map<string, DocumentData>();
@@ -193,9 +211,7 @@ export async function GET(request: NextRequest) {
     const payments = Object.fromEntries(monthDocs.docs
       .filter((doc) => doc.data().kind === "payment")
       .map((doc) => [doc.id.slice(("payment_" + month + "_").length), read(doc)]));
-    const manual = Object.fromEntries(monthDocs.docs
-      .filter((doc) => doc.data().kind === "manual")
-      .map((doc) => [doc.id.slice(("manual_" + month + "_").length), read(doc)]));
+    const manual = manualChargesForMonth(manualDocs.docs, month);
     const previous = Object.fromEntries(Array.from(legacy, ([id, value]) => [id, {
       paid: value.isPaid === true, fee: value.amount, dueDate: value.dueDate, paidOn: value.paidDate,
     }]));
@@ -260,8 +276,8 @@ export async function PUT(request: NextRequest) {
     const doc = collection.doc(id);
     const payment = await db.runTransaction(async (transaction) => {
       if (MANUAL_ID.test(studentId)) {
-        const manual = await transaction.get(collection.doc(dataKey("manual", studentId, month)));
-        if (!manual.exists) return null;
+        const manualDocs = await transaction.get(collection.where("kind", "==", "manual"));
+        if (!manualChargesForMonth(manualDocs.docs, month)[studentId]) return null;
       }
       const next = { ...read(await transaction.get(doc)), ...update };
       transaction.set(doc, write(id, "payment", next, month));
@@ -288,7 +304,8 @@ export async function DELETE(request: NextRequest) {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
     const batch = db.batch();
-    batch.delete(collection.doc(dataKey("manual", body.studentId, body.month)));
+    const manualId = dataKey("manual", body.studentId, body.month);
+    batch.set(collection.doc(manualId), write(manualId, "manual", { removed: true }, body.month));
     batch.delete(collection.doc(dataKey("payment", body.studentId, body.month)));
     await batch.commit();
     return respond({ deleted: true });
