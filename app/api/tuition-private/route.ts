@@ -167,16 +167,24 @@ function jsonObject(value: unknown): value is Record<string, unknown> {
 
 function manualChargesForMonth(docs: DocumentSnapshot[], month: string) {
   const latest = new Map<string, DocumentSnapshot>();
+  const ended = new Set<string>();
   for (const doc of docs) {
     const effectiveMonth = doc.get("month");
     if (typeof effectiveMonth !== "string" || !PERIOD.test(effectiveMonth) || effectiveMonth > month) continue;
-    const id = doc.id.slice(("manual_" + effectiveMonth + "_").length);
+    const key = doc.id.slice(("manual_" + effectiveMonth + "_").length);
+    const isEnd = key.endsWith("_end");
+    const id = isEnd ? key.slice(0, -"_end".length) : key;
     if (!MANUAL_ID.test(id)) continue;
+    if (isEnd) {
+      ended.add(id);
+      continue;
+    }
     const previous = latest.get(id);
     if (!previous || previous.get("month") < effectiveMonth) latest.set(id, doc);
   }
 
   return Object.fromEntries(Array.from(latest).flatMap(([id, doc]) => {
+    if (ended.has(id)) return [];
     const charge = read(doc);
     return charge && charge.removed !== true ? [[id, charge]] : [];
   }));
@@ -303,12 +311,9 @@ export async function DELETE(request: NextRequest) {
   try {
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
-    const batch = db.batch();
-    const manualId = dataKey("manual", body.studentId, body.month);
-    batch.set(collection.doc(manualId), write(manualId, "manual", { removed: true }, body.month));
-    batch.delete(collection.doc(dataKey("payment", body.studentId, body.month)));
-    await batch.commit();
-    return respond({ deleted: true });
+    const endId = dataKey("manual", body.studentId, body.month) + "_end";
+    await collection.doc(endId).set(write(endId, "manual", { removed: true }, body.month));
+    return respond({ ended: true });
   } catch (error) {
     console.error("Manual tuition delete failed", error);
     return respond({ error: "delete_failed" }, 500);
