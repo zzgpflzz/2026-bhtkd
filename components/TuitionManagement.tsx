@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Student } from "../lib/types";
 import { enrollmentStatus, type StudentProfile } from "../lib/student-profile";
@@ -9,6 +9,7 @@ const API = "/api/tuition-private";
 const METHODS = ["현금", "은행", "카드"] as const;
 const WON = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW" });
 type Payment = { paid?: boolean; method?: typeof METHODS[number] | ""; paidOn?: string; amount?: number };
+type ReceiptDraft = Pick<Payment, "paid" | "method">;
 type ManualCharge = { name: string; fee: string; dueDay: string };
 type ManualEdit = ManualCharge & { id: string };
 
@@ -189,6 +190,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const [sort, setSort] = useState<{ column: SortColumn; descending: boolean }>({ column: "name", descending: false });
   const [filter, setFilter] = useState<PaymentFilter>("all");
   const [manualEdit, setManualEdit] = useState<ManualEdit | null>(null);
+  const [receiptDrafts, setReceiptDrafts] = useState<Record<string, ReceiptDraft>>({});
   const [editingAmount, setEditingAmount] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -196,36 +198,39 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const server = useProtectedData<TuitionData>("?month=" + encodeURIComponent(month));
   const data = server.data;
 
-  const rows = data ? students.filter((student) => enrollmentStatus(data.profiles[student.id]?.status) === "재원").map((student) => {
-    const profile = data.profiles[student.id];
-    const previous = data.previous[student.id];
-    const payment = data.payments[student.id];
-    const paid = payment?.paid ?? previous?.paid ?? false;
-    return {
-      id: student.id,
-      manual: false,
-      name: student.name,
-      dueDate: formatDueDate(month, profile?.dueDay, previous?.dueDate),
-      amount: payment?.amount ?? (profile?.fee ? Number(profile.fee) : previous?.fee),
-      paid,
-      paidOn: paid ? payment?.paidOn ?? previous?.paidOn ?? "" : "",
-      method: payment?.method ?? "",
-    };
-  }) : [];
-  if (data) {
-    for (const [id, charge] of Object.entries(data.manual)) {
-      const payment = data.payments[id];
-      const paid = payment?.paid ?? false;
-      rows.push({
-        id, manual: true, name: charge.name, amount: payment?.amount ?? Number(charge.fee),
-        dueDate: formatDueDate(month, charge.dueDay, undefined), paid,
-        paidOn: paid ? payment?.paidOn ?? "" : "", method: payment?.method ?? "",
-      });
+  const rows = useMemo(() => {
+    const rows = data ? students.filter((student) => enrollmentStatus(data.profiles[student.id]?.status) === "재원").map((student) => {
+      const profile = data.profiles[student.id];
+      const previous = data.previous[student.id];
+      const payment = data.payments[student.id];
+      const paid = payment?.paid ?? previous?.paid ?? false;
+      return {
+        id: student.id,
+        manual: false,
+        name: student.name,
+        dueDate: formatDueDate(month, profile?.dueDay, previous?.dueDate),
+        amount: payment?.amount ?? (profile?.fee ? Number(profile.fee) : previous?.fee),
+        paid,
+        paidOn: paid ? payment?.paidOn ?? previous?.paidOn ?? "" : "",
+        method: payment?.method ?? "",
+      };
+    }) : [];
+    if (data) {
+      for (const [id, charge] of Object.entries(data.manual)) {
+        const payment = data.payments[id];
+        const paid = payment?.paid ?? false;
+        rows.push({
+          id, manual: true, name: charge.name, amount: payment?.amount ?? Number(charge.fee),
+          dueDate: formatDueDate(month, charge.dueDay, undefined), paid,
+          paidOn: paid ? payment?.paidOn ?? "" : "", method: payment?.method ?? "",
+        });
+      }
     }
-  }
+    return rows;
+  }, [data, students]);
   const paidRows = rows.filter((row) => row.paid);
   const paidCount = paidRows.length;
-  const visible = rows.filter((row) =>
+  const visible = useMemo(() => rows.filter((row) =>
     (filter === "all" || row.paid === (filter === "paid"))
     && row.name.toLocaleLowerCase("ko").includes(search.trim().toLocaleLowerCase("ko")),
   ).sort((a, b) => {
@@ -238,18 +243,18 @@ export default function TuitionManagement({ students }: { students: Student[] })
     }
     const order = left.localeCompare(right, "ko");
     return order * (sort.descending ? -1 : 1) || a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id);
-  });
+  }), [rows, filter, search, sort]);
 
   const monthlyTotal = rows.reduce((total, row) => total + (row.amount ?? 0), 0);
   const paidTotal = paidRows.reduce((total, row) => total + (row.amount ?? 0), 0);
   const visibleTotal = visible.reduce((total, row) => total + (row.amount ?? 0), 0);
   const hasFilter = filter !== "all" || search.trim() !== "";
 
-  async function update(studentId: string, value: Payment) {
+  async function update(studentId: string, value: Payment, optimistic = true) {
     if (!data || busy) return;
     setBusy(true);
     setError("");
-    server.replace({ ...data, payments: { ...data.payments, [studentId]: { ...data.payments[studentId], ...value } } });
+    if (optimistic) server.replace({ ...data, payments: { ...data.payments, [studentId]: { ...data.payments[studentId], ...value } } });
     try {
       const response = await fetch(API, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -259,11 +264,32 @@ export default function TuitionManagement({ students }: { students: Student[] })
       if (!response.ok) throw new Error("Save failed");
       const { payment } = await response.json();
       server.replace({ ...data, payments: { ...data.payments, [studentId]: payment } });
+      return true;
     } catch {
-      server.replace(data);
+      if (optimistic) server.replace(data);
       setError("결제 내역을 저장하지 못했어요. 다시 시도해 주세요.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function draftReceipt(id: string, patch: ReceiptDraft) {
+    setReceiptDrafts((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
+  }
+
+  async function confirmReceipt(row: typeof rows[number], draft: ReceiptDraft) {
+    const payment: Payment = {};
+    if (draft.paid !== undefined && draft.paid !== row.paid) {
+      payment.paid = draft.paid;
+      payment.paidOn = draft.paid ? todayInSeoul() : "";
+    }
+    if (draft.method !== undefined && draft.method !== row.method) payment.method = draft.method;
+    if (await update(row.id, payment, false)) {
+      setReceiptDrafts((current) => {
+        const next = { ...current };
+        delete next[row.id];
+        return next;
+      });
     }
   }
 
@@ -335,7 +361,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
             <label className="block text-xs font-medium text-ink-soft">
               조회 월
               <input type="month" value={month} disabled={busy} className="form-input mt-1 block"
-                onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setManualEdit(null); setError(""); } }} />
+                onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setReceiptDrafts({}); setManualEdit(null); setError(""); } }} />
             </label>
             <label className="block text-xs font-medium text-ink-soft">
               학생 검색
@@ -345,7 +371,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
             <div className="flex flex-wrap rounded-lg border border-line p-1" aria-label="납부 상태">
               {([
                 ["all", "전체", rows.length],
-                ["unpaid", "미납만", rows.length - paidCount],
+                ["unpaid", "미납", rows.length - paidCount],
                 ["paid", "완납", paidCount],
               ] as const).map(([value, label, count]) => (
                 <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
@@ -402,7 +428,11 @@ export default function TuitionManagement({ students }: { students: Student[] })
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((row) => (
+                  {visible.map((row) => {
+                    const draft = receiptDrafts[row.id];
+                    const hasChanges = (draft?.paid ?? row.paid) !== row.paid
+                      || (draft?.method ?? row.method) !== row.method;
+                    return (
                     <tr key={row.id} className="hover:bg-line-soft">
                       <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">
                         {row.manual ? (
@@ -444,12 +474,9 @@ export default function TuitionManagement({ students }: { students: Student[] })
                         )}
                       </td>
                       <td className="border-r border-t border-line px-3 py-1.5 text-center">
-                        <input type="checkbox" checked={row.paid} className="h-4 w-4 align-middle"
+                        <input type="checkbox" checked={draft?.paid ?? row.paid} className="h-4 w-4 align-middle"
                           aria-label={row.name + " 납부 완료"} disabled={busy}
-                          onChange={(event) => {
-                            const paid = event.target.checked;
-                            void update(row.id, { paid, paidOn: paid ? todayInSeoul() : "" });
-                          }} />
+                          onChange={(event) => draftReceipt(row.id, { paid: event.target.checked })} />
                       </td>
                       <td className="border-r border-t border-line px-3 py-1.5">
                         <input key={row.paidOn} type="date" defaultValue={row.paidOn} disabled={busy || !row.paid}
@@ -464,15 +491,23 @@ export default function TuitionManagement({ students }: { students: Student[] })
                           }} />
                       </td>
                       <td className="border-t border-line px-3 py-1.5">
-                        <select value={row.method} disabled={busy} aria-label={row.name + " 결제 방법"}
-                          onChange={(event) => void update(row.id, { method: event.target.value as Payment["method"] })}
+                        <select value={draft?.method ?? row.method} disabled={busy} aria-label={row.name + " 결제 방법"}
+                          onChange={(event) => draftReceipt(row.id, { method: event.target.value as Payment["method"] })}
                           className="h-8 rounded border border-line bg-paper px-2 text-sm">
                           <option value="">미선택</option>
                           {METHODS.map((method) => <option key={method}>{method}</option>)}
                         </select>
+                        {draft && hasChanges && (
+                          <button type="button" disabled={busy} onClick={() => void confirmReceipt(row, draft)}
+                            aria-label={row.name + " 수납 처리"}
+                            className="ml-2 rounded bg-ink px-2 py-1.5 text-xs text-paper disabled:opacity-50">
+                            수납 처리
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {!visible.length && <tr><td colSpan={6} className="border-t border-line px-4 py-6 text-center text-muted">
                     {rows.length ? "조건에 맞는 학생이 없어요." : "등록된 학생이 없어요."}
                   </td></tr>}
