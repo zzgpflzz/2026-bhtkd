@@ -190,12 +190,74 @@ function manualChargesForMonth(docs: DocumentSnapshot[], month: string) {
   }));
 }
 
+async function paymentHistory(studentId: string) {
+  const db = getAdminDb();
+  const collection = db.collection(COLLECTION);
+  const isManual = MANUAL_ID.test(studentId);
+  const [paymentDocs, manualDocs, legacyDocs] = await Promise.all([
+    collection.where("kind", "==", "payment").get(),
+    isManual ? collection.where("kind", "==", "manual").get() : null,
+    process.env.VERCEL_ENV === "production" ? db.collection("tuitions").where("studentId", "==", studentId).get() : null,
+  ]);
+
+  const legacyByMonth = new Map<string, DocumentData>();
+  for (const doc of legacyDocs?.docs ?? []) {
+    const value = doc.data();
+    if (typeof value.month !== "string" || !PERIOD.test(value.month)) continue;
+    const previous = legacyByMonth.get(value.month);
+    if (!previous || String(value.updatedAt ?? "") > String(previous.updatedAt ?? "")) {
+      legacyByMonth.set(value.month, value);
+    }
+  }
+
+  const paymentsByMonth = new Map<string, Record<string, unknown>>();
+  for (const doc of paymentDocs.docs) {
+    const month = doc.get("month");
+    if (typeof month !== "string" || !PERIOD.test(month) || doc.id !== dataKey("payment", studentId, month)) continue;
+    const payment = read(doc);
+    if (payment) paymentsByMonth.set(month, payment);
+  }
+
+  const months = new Set([...legacyByMonth.keys(), ...paymentsByMonth.keys()]);
+  const manualVersions = (manualDocs?.docs ?? []).filter((doc) => {
+    const month = doc.get("month");
+    return typeof month === "string" && PERIOD.test(month)
+      && (doc.id === dataKey("manual", studentId, month) || doc.id === dataKey("manual", studentId, month) + "_end");
+  });
+  for (const doc of manualVersions) {
+    const month = doc.get("month") as string;
+    if (manualChargesForMonth(manualVersions, month)[studentId]) months.add(month);
+  }
+
+  return [...months].sort().reverse().map((month) => {
+    const payment = paymentsByMonth.get(month);
+    const legacy = legacyByMonth.get(month);
+    const paid = payment?.paid ?? legacy?.isPaid === true;
+    const manualFee = manualChargesForMonth(manualVersions, month)[studentId]?.fee;
+    const rawAmount = payment?.amount ?? payment?.recordedAmount ?? legacy?.amount ?? manualFee;
+    const amount = typeof rawAmount === "number" || (typeof rawAmount === "string" && rawAmount.trim())
+      ? Number(rawAmount) : NaN;
+    const paidOn = paid ? payment?.paidOn ?? legacy?.paidDate : null;
+    const method = payment?.method ?? legacy?.method ?? legacy?.paymentMethod;
+    return {
+      month, paid: paid === true, paidOn: typeof paidOn === "string" ? paidOn : "",
+      amount: Number.isFinite(amount) ? amount : null,
+      method: typeof method === "string" ? method : "",
+    };
+  });
+}
+
 export async function GET(request: NextRequest) {
   const denied = await authorize(request);
   if (denied) return denied;
   const { searchParams } = request.nextUrl;
   const month = searchParams.get("month") ?? "";
   try {
+    const historyId = searchParams.get("history");
+    if (historyId !== null) {
+      if (!SAFE_ID.test(historyId)) return respond({ error: "invalid_request" }, 400);
+      return respond({ history: await paymentHistory(historyId) });
+    }
     const db = getAdminDb();
     const collection = db.collection(COLLECTION);
     if (!PERIOD.test(month)) return respond({ error: "invalid_request" }, 400);
@@ -283,11 +345,20 @@ export async function PUT(request: NextRequest) {
     const id = dataKey("payment", studentId, month);
     const doc = collection.doc(id);
     const payment = await db.runTransaction(async (transaction) => {
+      let baseFee: unknown;
       if (MANUAL_ID.test(studentId)) {
         const manualDocs = await transaction.get(collection.where("kind", "==", "manual"));
-        if (!manualChargesForMonth(manualDocs.docs, month)[studentId]) return null;
+        const manual = manualChargesForMonth(manualDocs.docs, month)[studentId];
+        if (!manual) return null;
+        baseFee = manual.fee;
+      } else if (update.paid === true) {
+        const profile = await transaction.get(collection.doc(dataKey("profile", studentId)));
+        baseFee = read(profile)?.fee;
       }
-      const next = { ...read(await transaction.get(doc)), ...update };
+      const current = read(await transaction.get(doc));
+      const feeSnapshot = typeof baseFee === "string" && /^\d{1,9}$/.test(baseFee)
+        ? { recordedAmount: Number(baseFee) } : {};
+      const next = { ...current, ...(update.paid === true ? feeSnapshot : {}), ...update };
       transaction.set(doc, write(id, "payment", next, month));
       return next;
     });
