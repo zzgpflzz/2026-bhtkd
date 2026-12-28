@@ -38,7 +38,6 @@ import {
   newExamTemplate,
   newExamTemplateWithPrevious,
   getStudentExams,
-  getDraftExams,
   loadExams,
   compressImageDataURL,
   uploadImageToStorage,
@@ -178,10 +177,10 @@ export default function AdminPage() {
         const startTime = performance.now();
         console.log("🔍 [Admin Page] Loading students...");
 
+        void refreshAllDrafts();
         const list = await loadStudents();
         setStudents(list || []);
         setDataLoading(false);
-        refreshAllDrafts();
 
         const elapsed = performance.now() - startTime;
         console.log(
@@ -270,7 +269,7 @@ export default function AdminPage() {
 
   const inactiveIds = useMemo(() => new Set(Object.entries(profileIndex ?? {})
     .filter(([, profile]) => enrollmentStatus(profile.status) !== "재원").map(([id]) => id)), [profileIndex]);
-  const activeStudents = students.filter((student) => !inactiveIds.has(student.id));
+  const activeStudents = useMemo(() => students.filter((student) => !inactiveIds.has(student.id)), [students, inactiveIds]);
   const attendanceEligible = useMemo(() => {
     const linked = new Map(students.map((student) => [student.id, student]));
     const byNameYear = new Map<string, Student[]>();
@@ -289,14 +288,15 @@ export default function AdminPage() {
   const studentStatus = (student: Student) => enrollmentStatus(profileIndex?.[student.id]?.status);
   const guardianName = (student: Student) => profileIndex?.[student.id]?.guardianName || student.parentName || "";
 
-  const filtered = students
+  const filtered = useMemo(() => students
     .filter((s) => {
-      const nameMatch = searchName(s.name).includes(query)
-        || searchName(guardianName(s)).includes(query)
+      if (!profileIndex) return false;
+      const profile = profileIndex[s.id];
+      const nameMatch = !query || searchName(s.name).includes(query)
+        || searchName(profile?.guardianName || s.parentName || "").includes(query)
         || searchName(s.parentName ?? "").includes(query);
-      const { label } = getSchoolGrade(s.birthDate);
-      const gradeMatch = gradeFilter === "전체" || label === gradeFilter;
-      const statusMatch = !!profileIndex && (statusFilter === "전체" || studentStatus(s) === statusFilter);
+      const gradeMatch = gradeFilter === "전체" || getSchoolGrade(s.birthDate).label === gradeFilter;
+      const statusMatch = statusFilter === "전체" || enrollmentStatus(profile?.status) === statusFilter;
       return nameMatch && gradeMatch && statusMatch;
     })
     .sort((a, b) => {
@@ -307,7 +307,7 @@ export default function AdminPage() {
         if (left !== right) return right.localeCompare(left);
       }
       return a.name.localeCompare(b.name, "ko-KR") || a.id.localeCompare(b.id);
-    });
+    }), [students, profileIndex, query, gradeFilter, statusFilter, sortBy]);
 
   const recordedGrade = (student: Student) => getRecordedGrade(student, latestPassedByStudent.get(student.id));
 
@@ -1069,12 +1069,13 @@ function StudentDetail({
   const [showDraftModal, setShowDraftModal] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      const examList = await getStudentExams(student.id);
-      const drafts = await getDraftExams(student.id);
-      setExams((examList || []).filter((e) => !e.isDraft)); // 최종저장본만
-      setDraftExams(drafts || []);
-    })();
+    let current = true;
+    void getStudentExams(student.id).then((examList) => {
+      if (!current) return;
+      setExams(examList.filter((exam) => !exam.isDraft));
+      setDraftExams(examList.filter((exam) => exam.isDraft === true));
+    });
+    return () => { current = false; };
   }, [student.id, student]);
 
   return (
