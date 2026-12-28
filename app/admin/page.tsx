@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
   Plus,
@@ -16,18 +17,8 @@ import {
   Award,
 } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
-import VehicleManagement from "../../components/VehicleManagement";
-import AttendanceWithTabs from "../../components/AttendanceWithTabs";
-import TuitionManagement from "../../components/TuitionManagement";
 import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
 import { ENROLLMENT_STATUSES, STUDENT_PROFILE_API, enrollmentStatus, type EnrollmentStatus, type StudentProfile, type StudentProfileSummary } from "../../lib/student-profile";
-import MedalAwards from "../../components/MedalAwards";
-import KukkiwonManagement from "../../components/KukkiwonManagement";
-import ExamManagement from "../../components/ExamManagement";
-import FieldTripManagement from "../../components/FieldTripManagement";
-import AwardsCeremony from "../../components/AwardsCeremony";
-import Scoreboard from "../../components/Scoreboard";
-import TimerPanel from "../../components/TimerPanel";
 import {
   loadStudents,
   upsertStudent,
@@ -64,6 +55,21 @@ import StarRating from "../../components/StarRating";
 // 기준: 매년 3월 1일 기준 학년 갱신
 // 2026년: 2019년생 = 초1, 2014년생 = 초6
 // ─────────────────────────────────────────────
+function TabLoading() {
+  return <p role="status" className="py-6 text-sm text-muted">화면을 불러오는 중이에요.</p>;
+}
+
+const VehicleManagement = dynamic(() => import("../../components/VehicleManagement"), { loading: TabLoading });
+const AttendanceWithTabs = dynamic(() => import("../../components/AttendanceWithTabs"), { loading: TabLoading });
+const TuitionManagement = dynamic(() => import("../../components/TuitionManagement"), { loading: TabLoading });
+const MedalAwards = dynamic(() => import("../../components/MedalAwards"), { loading: TabLoading });
+const KukkiwonManagement = dynamic(() => import("../../components/KukkiwonManagement"), { loading: TabLoading });
+const ExamManagement = dynamic(() => import("../../components/ExamManagement"), { loading: TabLoading });
+const FieldTripManagement = dynamic(() => import("../../components/FieldTripManagement"), { loading: TabLoading });
+const AwardsCeremony = dynamic(() => import("../../components/AwardsCeremony"), { loading: TabLoading });
+const Scoreboard = dynamic(() => import("../../components/Scoreboard"), { loading: TabLoading });
+const TimerPanel = dynamic(() => import("../../components/TimerPanel"), { loading: TabLoading });
+
 function getSchoolGrade(birthDate: string): { label: string; order: number } {
   if (!birthDate) return { label: "알 수 없음", order: 99 };
 

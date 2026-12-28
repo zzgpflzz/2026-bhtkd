@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { CheckCircle2, XCircle, Users, Calendar } from "lucide-react";
 import {
   loadAttendanceStudents,
@@ -40,44 +40,49 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
   const selectedDayOfWeek = getDayOfWeek(selectedDate);
 
   useEffect(() => {
-    loadData();
-  }, [selectedDate, eligible]);
+    let current = true;
+    void loadData();
 
-  async function loadData() {
-    setLoading(true);
-    try {
-      const [allStudents, allRecords] = await Promise.all([
-        loadAttendanceStudents(true),
-        loadAttendanceRecords(true),
-      ]);
+    async function loadData() {
+      setLoading(true);
+      try {
+        const [allStudents, allRecords] = await Promise.all([
+          loadAttendanceStudents(),
+          loadAttendanceRecords(),
+        ]);
 
-      const dayStudents = allStudents.filter((s) =>
-        eligible(s) && !!selectedDayOfWeek && s.attendanceDays.includes(selectedDayOfWeek),
-      );
-      setStudents(dayStudents);
+        if (!current) return;
+        const dayStudents = allStudents.filter((s) =>
+          eligible(s) && !!selectedDayOfWeek && s.attendanceDays.includes(selectedDayOfWeek),
+        );
+        setStudents(dayStudents);
 
-      const dateRecords = allRecords.filter((r) => r.date === selectedDate);
-      setTodayRecords(dateRecords);
+        const dateRecords = allRecords.filter((r) => r.date === selectedDate);
+        setTodayRecords(dateRecords);
 
-      const absent = new Set(
-        dateRecords.filter((r) => r.status === "absent").map((r) => r.studentId),
-      );
-      setAbsentStudents(absent);
+        const absent = new Set(
+          dateRecords.filter((r) => r.status === "absent").map((r) => r.studentId),
+        );
+        setAbsentStudents(absent);
 
-      const reasons: Record<string, string> = {};
-      dateRecords.forEach((r) => {
-        if (r.status === "absent" && r.reason) {
-          reasons[r.studentId] = r.reason;
-        }
-      });
-      setAbsentReasons(reasons);
-    } catch (error) {
-      console.error("데이터 로딩 실패:", error);
-      alert("데이터를 불러오는데 실패했습니다.");
-    } finally {
-      setLoading(false);
+        const reasons: Record<string, string> = {};
+        dateRecords.forEach((r) => {
+          if (r.status === "absent" && r.reason) {
+            reasons[r.studentId] = r.reason;
+          }
+        });
+        setAbsentReasons(reasons);
+      } catch (error) {
+        if (!current) return;
+        console.error("데이터 로딩 실패:", error);
+        alert("데이터를 불러오는데 실패했습니다.");
+      } finally {
+        if (current) setLoading(false);
+      }
     }
-  }
+
+    return () => { current = false; };
+  }, [selectedDate, selectedDayOfWeek, eligible]);
 
   function toggleAbsent(studentId: string) {
     setAbsentStudents((prev) => {
@@ -123,9 +128,11 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
         };
       });
 
-      await bulkUpsertAttendanceRecords(records);
+      const savedRecords = await bulkUpsertAttendanceRecords(records);
+      const recordsById = new Map(savedRecords.filter((record) => record.date === selectedDate).map((record) => [record.id, record]));
+      for (const record of records) recordsById.set(record.id, record);
+      setTodayRecords([...recordsById.values()]);
       alert("출석체크가 완료되었습니다.");
-      await loadData();
     } catch (error) {
       console.error("출석 저장 실패:", error);
       alert("출석 저장에 실패했습니다.");
@@ -134,7 +141,8 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
     }
   }
 
-  const groupedStudents = students.reduce(
+  const recordedStudentIds = useMemo(() => new Set(todayRecords.map((record) => record.studentId)), [todayRecords]);
+  const groupedStudents = useMemo(() => students.reduce(
     (acc, student) => {
       const grade = calculateGrade(student.birthYear);
       if (!acc[grade]) acc[grade] = [];
@@ -142,7 +150,7 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
       return acc;
     },
     {} as Record<string, Array<AttendanceStudent & { grade: string }>>,
-  );
+  ), [students]);
 
   const filteredGroups = Object.entries(groupedStudents).filter(([grade]) => {
     if (gradeFilter === "전체") return true;
@@ -171,6 +179,7 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
           <input
             type="date"
             value={selectedDate}
+            disabled={saving}
             onChange={(e) => setSelectedDate(e.target.value)}
             className="form-input"
           />
@@ -200,7 +209,8 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
               <input
                 type="date"
                 value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
+                disabled={saving}
+            onChange={(e) => setSelectedDate(e.target.value)}
                 className="form-input text-sm py-1.5"
               />
             </div>
@@ -245,9 +255,7 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
                     .sort((a, b) => parseInt(b.birthYear) - parseInt(a.birthYear))
                     .map((student) => {
                       const isAbsent = absentStudents.has(student.id);
-                      const alreadyRecorded = todayRecords.some(
-                        (r) => r.studentId === student.id,
-                      );
+                      const alreadyRecorded = recordedStudentIds.has(student.id);
                       return (
                         <div
                           key={student.id}
