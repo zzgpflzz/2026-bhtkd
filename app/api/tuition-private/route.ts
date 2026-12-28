@@ -195,7 +195,7 @@ async function paymentHistory(studentId: string) {
   const collection = db.collection(COLLECTION);
   const isManual = MANUAL_ID.test(studentId);
   const [paymentDocs, manualDocs, legacyDocs] = await Promise.all([
-    collection.where("kind", "==", "payment").get(),
+    collection.where("kind", "==", "payment").select("month").get(),
     isManual ? collection.where("kind", "==", "manual").get() : null,
     process.env.VERCEL_ENV === "production" ? db.collection("tuitions").where("studentId", "==", studentId).get() : null,
   ]);
@@ -211,9 +211,13 @@ async function paymentHistory(studentId: string) {
   }
 
   const paymentsByMonth = new Map<string, Record<string, unknown>>();
-  for (const doc of paymentDocs.docs) {
+  const matchingPayments = paymentDocs.docs.filter((doc) => {
     const month = doc.get("month");
-    if (typeof month !== "string" || !PERIOD.test(month) || doc.id !== dataKey("payment", studentId, month)) continue;
+    return typeof month === "string" && PERIOD.test(month) && doc.id === dataKey("payment", studentId, month);
+  });
+  const records = matchingPayments.length ? await db.getAll(...matchingPayments.map((doc) => doc.ref)) : [];
+  for (const doc of records) {
+    const month = doc.get("month") as string;
     const payment = read(doc);
     if (payment) paymentsByMonth.set(month, payment);
   }

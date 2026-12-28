@@ -188,9 +188,14 @@ type PaymentFilter = "all" | "unpaid" | "paid";
 type HistoryStudent = { id: string; name: string };
 type HistoryEntry = { month: string; paid: boolean; paidOn: string; amount: number | null; method: string };
 
-function TuitionHistory({ student, onClose }: { student: HistoryStudent; onClose: () => void }) {
+type HistoryCache = Map<string, { entries: HistoryEntry[]; expires: number }>;
+
+function TuitionHistory({ student, cache, onClose }: { student: HistoryStudent; cache: HistoryCache; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[] | null>(() => {
+    const saved = cache.get(student.id);
+    return saved && saved.expires > Date.now() ? saved.entries : null;
+  });
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -200,6 +205,8 @@ function TuitionHistory({ student, onClose }: { student: HistoryStudent; onClose
   }, []);
 
   useEffect(() => {
+    const saved = cache.get(student.id);
+    if (saved && saved.expires > Date.now()) return;
     const controller = new AbortController();
     async function loadHistory() {
       try {
@@ -208,14 +215,17 @@ function TuitionHistory({ student, onClose }: { student: HistoryStudent; onClose
         });
         if (!response.ok) throw new Error(response.status === 401 ? "원비관리에 다시 로그인해 주세요." : "납부 이력을 불러오지 못했어요.");
         const result = await response.json() as { history: HistoryEntry[] };
-        if (!controller.signal.aborted) setHistory(result.history);
+        if (!controller.signal.aborted) {
+          cache.set(student.id, { entries: result.history, expires: Date.now() + 30_000 });
+          setHistory(result.history);
+        }
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "납부 이력을 불러오지 못했어요.");
       }
     }
     void loadHistory();
     return () => controller.abort();
-  }, [student.id]);
+  }, [student.id, cache]);
 
   return (
     <dialog ref={dialog} onCancel={onClose} aria-labelledby="tuition-history-title"
@@ -271,6 +281,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const [error, setError] = useState("");
   const server = useProtectedData<TuitionData>("?month=" + encodeURIComponent(month));
   const data = server.data;
+  const historyCache = useMemo<HistoryCache>(() => new Map(), [data]);
 
   const rows = useMemo(() => {
     const rows = data ? students.filter((student) => enrollmentStatus(data.profiles[student.id]?.status) === "재원").map((student) => {
@@ -627,7 +638,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
             </div>
           </div>
         )}
-        {historyStudent && <TuitionHistory key={historyStudent.id} student={historyStudent} onClose={() => setHistoryStudent(null)} />}
+        {historyStudent && <TuitionHistory key={historyStudent.id} student={historyStudent} cache={historyCache} onClose={() => setHistoryStudent(null)} />}
       </PrivateSection>
     </section>
   );

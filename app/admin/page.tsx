@@ -126,6 +126,8 @@ export default function AdminPage() {
   const [statusFilter, setStatusFilter] = useState<EnrollmentStatus | "전체">("재원");
   const [profileIndex, setProfileIndex] = useState<Record<string, StudentProfileSummary> | null>(null);
   const [profileIndexError, setProfileIndexError] = useState(false);
+  const profileIndexLoadedAt = useRef(0);
+  const profileIndexLastRetry = useRef(0);
   const [profileIndexRetry, setProfileIndexRetry] = useState(0);
   const [gradeFilter, setGradeFilter] = useState<GradeFilterType>("전체");
   const [sortBy, setSortBy] = useState<"name" | "joined">("name");
@@ -189,8 +191,11 @@ export default function AdminPage() {
     }
   }, [authed]);
 
+  const usesProfileIndex = ["students", "vehicle", "attendance", "kukkiwon", "medalAwards"].includes(activeTab);
   useEffect(() => {
-    if (!authed || !["students", "vehicle", "attendance", "kukkiwon", "medalAwards"].includes(activeTab)) return;
+    if (!authed || !usesProfileIndex) return;
+    if (profileIndexLastRetry.current === profileIndexRetry && Date.now() - profileIndexLoadedAt.current < 30_000) return;
+    profileIndexLastRetry.current = profileIndexRetry;
     const controller = new AbortController();
     setProfileIndexError(false);
     fetch(STUDENT_PROFILE_API + "?index=1", { cache: "no-store", signal: controller.signal })
@@ -198,17 +203,21 @@ export default function AdminPage() {
         if (controller.signal.aborted) return;
         if (response.status === 401) {
           clearStudentProfileCache();
+          profileIndexLoadedAt.current = 0;
           setProfileIndex(null);
           setAuthed(false);
           return;
         }
         if (!response.ok) throw new Error("Student search index unavailable");
         const { profiles } = await response.json() as { profiles: Record<string, StudentProfileSummary> };
-        if (!controller.signal.aborted) setProfileIndex(profiles);
+        if (!controller.signal.aborted) {
+          profileIndexLoadedAt.current = Date.now();
+          setProfileIndex(profiles);
+        }
       })
       .catch(() => { if (!controller.signal.aborted) setProfileIndexError(true); });
     return () => controller.abort();
-  }, [activeTab, authed, profileIndexRetry]);
+  }, [usesProfileIndex, authed, profileIndexRetry]);
 
   const [authPending, setAuthPending] = useState(false);
 
@@ -241,6 +250,7 @@ export default function AdminPage() {
 
   const handleLogout = async () => {
     clearStudentProfileCache();
+    profileIndexLoadedAt.current = 0;
     setProfileIndex(null);
     setSearch("");
     setStatusFilter("재원");
