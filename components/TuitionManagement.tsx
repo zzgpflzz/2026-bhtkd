@@ -250,11 +250,11 @@ export default function TuitionManagement({ students }: { students: Student[] })
   const visibleTotal = visible.reduce((total, row) => total + (row.amount ?? 0), 0);
   const hasFilter = filter !== "all" || search.trim() !== "";
 
-  async function update(studentId: string, value: Payment, optimistic = true) {
+  async function update(studentId: string, value: Payment) {
     if (!data || busy) return;
     setBusy(true);
     setError("");
-    if (optimistic) server.replace({ ...data, payments: { ...data.payments, [studentId]: { ...data.payments[studentId], ...value } } });
+    server.replace({ ...data, payments: { ...data.payments, [studentId]: { ...data.payments[studentId], ...value } } });
     try {
       const response = await fetch(API, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -266,7 +266,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
       server.replace({ ...data, payments: { ...data.payments, [studentId]: payment } });
       return true;
     } catch {
-      if (optimistic) server.replace(data);
+      server.replace(data);
       setError("결제 내역을 저장하지 못했어요. 다시 시도해 주세요.");
     } finally {
       setBusy(false);
@@ -277,19 +277,53 @@ export default function TuitionManagement({ students }: { students: Student[] })
     setReceiptDrafts((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
   }
 
-  async function confirmReceipt(row: typeof rows[number], draft: ReceiptDraft) {
+  const pendingReceipts = rows.flatMap((row) => {
+    const draft = receiptDrafts[row.id];
+    if (!draft) return [];
     const payment: Payment = {};
-    if (draft.paid !== undefined && draft.paid !== row.paid) {
-      payment.paid = draft.paid;
-      payment.paidOn = draft.paid ? todayInSeoul() : "";
-    }
+    if (draft.paid !== undefined && draft.paid !== row.paid) payment.paid = draft.paid;
     if (draft.method !== undefined && draft.method !== row.method) payment.method = draft.method;
-    if (await update(row.id, payment, false)) {
+    return Object.keys(payment).length ? [{ id: row.id, payment }] : [];
+  });
+
+  async function confirmReceipts() {
+    if (!data || busy || !pendingReceipts.length) return;
+    setBusy(true);
+    setError("");
+    const saved: Record<string, Payment> = {};
+    const paidOn = todayInSeoul();
+    let needsLogin = false;
+    try {
+      for (let offset = 0; offset < pendingReceipts.length && !needsLogin; offset += 8) {
+        const results = await Promise.allSettled(pendingReceipts.slice(offset, offset + 8).map(async ({ id, payment }) => {
+          const response = await fetch(API, {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              kind: "payment", studentId: id, month, ...payment,
+              paidOn: payment.paid === undefined ? undefined : payment.paid ? paidOn : "",
+            }),
+          });
+          if (response.status === 401) needsLogin = true;
+          if (!response.ok) throw new Error("Save failed");
+          const result = await response.json() as { payment: Payment };
+          return { id, payment: result.payment };
+        }));
+        for (const result of results) {
+          if (result.status === "fulfilled") saved[result.value.id] = result.value.payment;
+        }
+      }
+      server.replace({ ...data, payments: { ...data.payments, ...saved } });
       setReceiptDrafts((current) => {
         const next = { ...current };
-        delete next[row.id];
+        for (const id of Object.keys(saved)) delete next[id];
         return next;
       });
+      if (Object.keys(saved).length < pendingReceipts.length) {
+        setError("저장하지 못한 항목이 있어요. 남은 변경사항을 다시 수납 처리해 주세요.");
+      }
+      if (needsLogin) void server.refresh();
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -385,6 +419,10 @@ export default function TuitionManagement({ students }: { students: Student[] })
             <button type="button" disabled={busy || !data} onClick={() => {
               setError(""); setManualEdit({ id: "", name: "", fee: "", dueDay: "" });
             }} className="self-start rounded bg-ink px-3 py-2 text-sm text-paper disabled:opacity-50">직접 원비 추가</button>
+            <button type="button" disabled={busy || !pendingReceipts.length} onClick={() => void confirmReceipts()}
+              className="self-start rounded bg-ink px-3 py-2 text-sm text-paper disabled:opacity-50">
+              일괄 수납 처리{pendingReceipts.length > 0 && ` (${pendingReceipts.length}명)`}
+            </button>
             <PasswordSettings refresh={server.refresh} />
           </div>
         </div>
@@ -430,8 +468,6 @@ export default function TuitionManagement({ students }: { students: Student[] })
                 <tbody>
                   {visible.map((row) => {
                     const draft = receiptDrafts[row.id];
-                    const hasChanges = (draft?.paid ?? row.paid) !== row.paid
-                      || (draft?.method ?? row.method) !== row.method;
                     return (
                     <tr key={row.id} className="hover:bg-line-soft">
                       <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">
@@ -497,13 +533,6 @@ export default function TuitionManagement({ students }: { students: Student[] })
                           <option value="">미선택</option>
                           {METHODS.map((method) => <option key={method}>{method}</option>)}
                         </select>
-                        {draft && hasChanges && (
-                          <button type="button" disabled={busy} onClick={() => void confirmReceipt(row, draft)}
-                            aria-label={row.name + " 수납 처리"}
-                            className="ml-2 rounded bg-ink px-2 py-1.5 text-xs text-paper disabled:opacity-50">
-                            수납 처리
-                          </button>
-                        )}
                       </td>
                     </tr>
                     );
