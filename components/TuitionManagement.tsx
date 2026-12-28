@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Student } from "../lib/types";
 import { enrollmentStatus, type StudentProfile } from "../lib/student-profile";
@@ -185,10 +185,84 @@ function formatDueDate(month: string, dueDay: string | undefined, fallback: stri
 type SortColumn = "name" | "dueDate" | "paidOn";
 type PaymentFilter = "all" | "unpaid" | "paid";
 
+type HistoryStudent = { id: string; name: string };
+type HistoryEntry = { month: string; paid: boolean; paidOn: string; amount: number | null; method: string };
+
+function TuitionHistory({ student, onClose }: { student: HistoryStudent; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadHistory() {
+      try {
+        const response = await fetch(API + "?history=" + encodeURIComponent(student.id), {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(response.status === 401 ? "원비관리에 다시 로그인해 주세요." : "납부 이력을 불러오지 못했어요.");
+        const result = await response.json() as { history: HistoryEntry[] };
+        if (!controller.signal.aborted) setHistory(result.history);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "납부 이력을 불러오지 못했어요.");
+      }
+    }
+    void loadHistory();
+    return () => controller.abort();
+  }, [student.id]);
+
+  return (
+    <dialog ref={dialog} onCancel={onClose} aria-labelledby="tuition-history-title"
+      className="m-auto w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-2xl border border-line bg-paper p-0 text-ink shadow-xl backdrop:bg-black/40">
+      <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
+        <div>
+          <h2 id="tuition-history-title" className="text-lg font-semibold">{student.name} 납부 이력</h2>
+          <p className="mt-1 text-sm text-muted">전체 기간{history && ` · ${history.length}개월`}</p>
+        </div>
+        <button type="button" onClick={onClose} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-line-soft">닫기</button>
+      </header>
+      {error ? <p role="alert" className="p-6 text-sm text-red-700">{error}</p>
+        : !history ? <p role="status" className="p-6 text-sm text-muted">납부 이력을 불러오는 중이에요.</p>
+        : !history.length ? <p className="p-6 text-sm text-muted">등록된 납부 이력이 없어요.</p>
+        : (
+          <div className="max-h-[60vh] overflow-auto">
+            <table className="w-full whitespace-nowrap text-left text-sm tabular-nums">
+              <thead className="sticky top-0 bg-line-soft text-xs text-ink-soft">
+                <tr>
+                  <th scope="col" className="px-4 py-3 sm:px-6">납부월</th>
+                  <th scope="col" className="px-4 py-3">납부일자</th>
+                  <th scope="col" className="px-4 py-3 text-right">수강료</th>
+                  <th scope="col" className="px-4 py-3 sm:px-6">결제방법</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((entry) => (
+                  <tr key={entry.month} className="border-t border-line even:bg-line-soft/40">
+                    <th scope="row" className="px-4 py-3 font-medium sm:px-6">{entry.month}</th>
+                    <td className="px-4 py-3">{entry.paid ? entry.paidOn || "미기록" : <span className="text-muted">미납</span>}</td>
+                    <td className="px-4 py-3 text-right">{entry.amount === null ? "미기록" : WON.format(entry.amount)}</td>
+                    <td className="px-4 py-3 sm:px-6">{entry.method || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+    </dialog>
+  );
+}
+
 export default function TuitionManagement({ students }: { students: Student[] }) {
   const [month, setMonth] = useState(() => todayInSeoul().slice(0, 7));
   const [sort, setSort] = useState<{ column: SortColumn; descending: boolean }>({ column: "name", descending: false });
   const [filter, setFilter] = useState<PaymentFilter>("all");
+  const [historyStudent, setHistoryStudent] = useState<HistoryStudent | null>(null);
   const [manualEdit, setManualEdit] = useState<ManualEdit | null>(null);
   const [receiptDrafts, setReceiptDrafts] = useState<Record<string, ReceiptDraft>>({});
   const [editingAmount, setEditingAmount] = useState<string | null>(null);
@@ -471,11 +545,14 @@ export default function TuitionManagement({ students }: { students: Student[] })
                     return (
                     <tr key={row.id} className="hover:bg-line-soft">
                       <th scope="row" className="border-r border-t border-line px-3 py-1.5 font-medium">
-                        {row.manual ? (
-                          <button type="button" disabled={busy} className="underline underline-offset-2"
+                        <button type="button" className="underline underline-offset-2"
+                          aria-label={row.name + " 납부 이력"}
+                          onClick={() => setHistoryStudent({ id: row.id, name: row.name })}>{row.name}</button>
+                        {row.manual && (
+                          <button type="button" disabled={busy} className="ml-2 rounded border border-line px-2 py-0.5 text-xs hover:bg-line-soft"
                             aria-label={row.name + " 직접 등록 원비 수정"}
-                            onClick={() => { setError(""); setManualEdit({ id: row.id, ...data.manual[row.id] }); }}>{row.name}</button>
-                        ) : row.name}
+                            onClick={() => { setError(""); setManualEdit({ id: row.id, ...data.manual[row.id] }); }}>수정</button>
+                        )}
                         {row.manual && <span className="ml-2 rounded bg-line-soft px-1.5 py-0.5 text-[10px] text-muted">직접 등록</span>}
                         {row.manual && (
                           <button type="button" disabled={busy} className="ml-2 text-xs text-red-700 underline"
@@ -550,6 +627,7 @@ export default function TuitionManagement({ students }: { students: Student[] })
             </div>
           </div>
         )}
+        {historyStudent && <TuitionHistory key={historyStudent.id} student={historyStudent} onClose={() => setHistoryStudent(null)} />}
       </PrivateSection>
     </section>
   );
