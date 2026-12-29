@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAdminStorage } from "@/lib/firebase-admin";
+import { authorize } from "@/lib/staff-storage";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const files = new Set([
+  "junior-10-6.mp4",
+  "junior-5-1.mp4",
+  "junior-32.mp3",
+  "leaders-10-6.mp4",
+  "leaders-5-1.mp4",
+  "master-10-6.mp4",
+  "master-5-1.mp4"
+]);
+const privateResponse = { "Cache-Control": "private, no-store" };
+
+export async function GET(request: NextRequest) {
+  const denied = authorize(request);
+  if (denied) return denied;
+
+  const name = request.nextUrl.pathname.split("/").pop() ?? "";
+  if (!files.has(name)) return new NextResponse(null, { status: 404, headers: privateResponse });
+
+  try {
+    const file = getAdminStorage().bucket().file("jump-rope-player/" + name);
+    const [url] = await file.getSignedUrl({
+      version: "v4",
+      action: "read",
+      expires: Date.now() + 2 * 60 * 60 * 1000,
+    });
+    return NextResponse.redirect(url, { status: 307, headers: privateResponse });
+  } catch (error) {
+    console.error("Jump rope media link unavailable", error);
+    return new NextResponse(null, { status: 503, headers: privateResponse });
+  }
+}
