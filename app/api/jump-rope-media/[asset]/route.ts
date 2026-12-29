@@ -5,15 +5,15 @@ import { authorize } from "@/lib/staff-storage";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const files = new Set([
-  "junior-10-6.mp4",
-  "junior-5-1.mp4",
-  "junior-32.mp3",
-  "leaders-10-6.mp4",
-  "leaders-5-1.mp4",
-  "master-10-6.mp4",
-  "master-5-1.mp4"
-]);
+const files = new Map(Object.entries({
+  "junior-10-6.mp4": "주니어 10급~6급.mp4",
+  "junior-5-1.mp4": "주니어 5급~1급.mp4",
+  "junior-32.mp3": "주니어급수 줄넘기32박자(분할영상).mp3",
+  "leaders-10-6.mp4": "리더스클럽10급~6급.mp4",
+  "leaders-5-1.mp4": "리더스클럽5급~4급.mp4",
+  "master-10-6.mp4": "10급~6급.mp4",
+  "master-5-1.mp4": "5급~1급.mp4"
+}));
 const privateResponse = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: NextRequest) {
@@ -21,10 +21,11 @@ export async function GET(request: NextRequest) {
   if (denied) return denied;
 
   const name = request.nextUrl.pathname.split("/").pop() ?? "";
-  if (!files.has(name)) return new NextResponse(null, { status: 404, headers: privateResponse });
+  const objectName = files.get(name);
+  if (!objectName) return new NextResponse(null, { status: 404, headers: privateResponse });
 
   try {
-    const file = getAdminStorage().bucket().file("jump-rope-player/" + name);
+    const file = getAdminStorage().bucket().file("jump-rope-player/" + objectName);
     const [url] = await file.getSignedUrl({
       version: "v4",
       action: "read",
