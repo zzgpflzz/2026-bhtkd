@@ -434,7 +434,7 @@
   function getSource(filename, course) {
     if (sources.has(filename)) return sources.get(filename);
     const video = document.createElement("video");
-    video.preload = "auto";
+    video.preload = "metadata";
     video.playsInline = true;
     video.muted = true;
     video.defaultMuted = true;
@@ -443,13 +443,14 @@
       running: false, lastSeek: -Infinity, frameRequest: undefined
     };
     sources.set(filename, source);
-    video.addEventListener("loadeddata", () => {
+    video.addEventListener("loadedmetadata", () => {
       source.ready = true;
       source.stopAt = video.duration - outroDuration;
       draw(source);
       syncVideos(true);
       updateControls();
     });
+    video.addEventListener("loadeddata", () => draw(source));
     video.addEventListener("playing", () => watchFrames(source));
     video.addEventListener("seeked", () => {
       source.lastSeek = performance.now();
