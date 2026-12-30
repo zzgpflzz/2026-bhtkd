@@ -16,7 +16,8 @@ import {
   ArrowLeft,
   Award,
 } from "lucide-react";
-import AdminSidebar from "../../components/AdminSidebar";
+import AdminSidebar, { type AdminTab } from "../../components/AdminSidebar";
+import AdminOverview from "../../components/AdminOverview";
 import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
 import { ENROLLMENT_STATUSES, STUDENT_PROFILE_API, enrollmentStatus, type EnrollmentStatus, type StudentProfile, type StudentProfileSummary } from "../../lib/student-profile";
 import {
@@ -124,7 +125,7 @@ export default function AdminPage() {
   const [pwError, setPwError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"students" | "vehicle" | "attendance" | "tuition" | "awards" | "scoreboard" | "timer" | "fieldTrips" | "vacationClasses" | "jumpRope" | "examManagement" | "medalAwards" | "kukkiwon">("students");
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
 
   const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState("");
@@ -687,23 +688,26 @@ export default function AdminPage() {
   // ─────────────────────────────────────────────
   // 관리자 메인
   // ─────────────────────────────────────────────
+  function changeTab(tab: AdminTab) {
+    if (tab === "students" && activeTab !== "students") {
+      setStatusFilter("재원");
+      setSelectedForCertificate(new Set());
+    }
+    setActiveTab(tab);
+  }
+
   return (
-    <main className="min-h-screen bg-paper text-ink flex">
+    <main className="flex min-h-screen bg-[#f8f5f9] text-ink">
       <AdminSidebar
         activeTab={activeTab}
-        onTabChange={(tab) => {
-          if (tab === "students" && activeTab !== "students") {
-            setStatusFilter("재원");
-            setSelectedForCertificate(new Set());
-          }
-          setActiveTab(tab);
-        }}
+        onTabChange={changeTab}
         onLogout={handleLogout}
       />
 
       {/* 메인 컨텐츠 */}
-      <div className="flex-1 overflow-auto pt-16 lg:pt-0">
-        <div className="px-4 lg:px-10 py-6 sm:py-10">
+      <div className="min-w-0 flex-1 pt-14 lg:pt-0">
+        <div className={activeTab === "overview" ? "" : "mx-auto max-w-[1600px] px-4 py-6 sm:px-8 lg:py-10"}>
+        {activeTab === "overview" && <AdminOverview onSelect={changeTab} />}
         {activeTab === "students" && (
           <>
         {dataLoading ? (
