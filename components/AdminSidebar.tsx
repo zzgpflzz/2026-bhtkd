@@ -93,10 +93,9 @@ interface AdminSidebarProps {
   activeTab: AdminTab;
   onTabChange: (tab: AdminTab) => void;
   onLogout?: () => void;
-  preview?: boolean;
 }
 
-export default function AdminSidebar({ activeTab, onTabChange, onLogout, preview = false }: AdminSidebarProps) {
+export default function AdminSidebar({ activeTab, onTabChange, onLogout }: AdminSidebarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [layout, setLayout] = useState<MenuLayout>({ root: DEFAULT_ORDER, folders: [] });
@@ -390,7 +389,7 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout, preview
         </ul>
       </nav>
 
-      {!preview && <div className="border-t border-line px-4 py-3">
+      <div className="border-t border-line px-4 py-3">
         {draft ? (
           <>
             <div className="flex gap-2">
@@ -425,7 +424,7 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout, preview
             메뉴 구성 편집
           </button>
         )}
-      </div>}
+      </div>
 
       {/* 하단 버튼 */}
       <div className="p-4 border-t border-line space-y-2">
