@@ -37,7 +37,9 @@ function isTab(value: unknown): value is AdminTab {
 }
 
 function normalizeLayout(value: unknown): MenuLayout {
-  if (Array.isArray(value)) return { root: [...new Set([...value.filter(isTab), ...DEFAULT_ORDER])], folders: [] };
+  if (Array.isArray(value)) {
+    return { root: [...new Set(["overview", ...value.filter(isTab), ...DEFAULT_ORDER])], folders: [] };
+  }
   if (!value || typeof value !== "object") return { root: DEFAULT_ORDER, folders: [] };
   const candidate = value as Partial<MenuLayout>;
   const folders: MenuFolder[] = [];
@@ -54,6 +56,7 @@ function normalizeLayout(value: unknown): MenuLayout {
     }
   }
   const root = Array.isArray(candidate.root) ? candidate.root.filter((id) => seen.has(id) || (isTab(id) && !assigned.has(id))) : [];
+  if (!root.includes("overview") && !assigned.has("overview")) root.unshift("overview");
   return { root: [...new Set([...root, ...seen, ...DEFAULT_ORDER.filter((tab) => !assigned.has(tab))])], folders };
 }
 
