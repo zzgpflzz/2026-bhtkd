@@ -11,8 +11,8 @@ const files = new Map(Object.entries({
   "junior-32.mp3": "주니어급수 줄넘기32박자(분할영상).mp3",
   "leaders-10-6.mp4": "리더스클럽10급~6급.mp4",
   "leaders-5-1.mp4": "리더스클럽5급~4급.mp4",
-  "master-10-6.mp4": "10급~6급.mp4",
-  "master-5-1.mp4": "5급~1급.mp4"
+  "master-10-6.mp4": "마스터 급수 6~10.mp4",
+  "master-5-1.mp4": "마스터 급수 1~5.mp4"
 }));
 const privateResponse = { "Cache-Control": "private, no-store" };
 
