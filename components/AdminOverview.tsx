@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, ChevronRight, Pencil } from "lucide-react";
 import AdminSidebar, { MENU_ITEMS, type AdminTab } from "./AdminSidebar";
 
 type FeatureTab = Exclude<AdminTab, "overview">;
@@ -29,7 +29,55 @@ const groups: { label: string; tabs: FeatureTab[] }[] = [
   { label: "수업과 행사", tabs: ["jumpRope", "fieldTrips", "vacationClasses", "medalAwards", "awards", "scoreboard", "timer"] },
 ];
 
+const QUICK_LINKS_KEY = "bhtkd.admin.quickLinks";
+const DEFAULT_QUICK_LINKS: FeatureTab[] = ["attendance", "jumpRope"];
+const ALL_FEATURES = groups.flatMap(({ tabs }) => tabs);
+const MAX_QUICK_LINKS = 4;
+
+function isFeatureTab(value: unknown): value is FeatureTab {
+  return typeof value === "string" && ALL_FEATURES.some((tab) => tab === value);
+}
+
 export default function AdminOverview({ onSelect }: { onSelect: (tab: AdminTab) => void }) {
+  const [quickLinks, setQuickLinks] = useState<FeatureTab[]>(DEFAULT_QUICK_LINKS);
+  const [draft, setDraft] = useState<FeatureTab[]>(DEFAULT_QUICK_LINKS);
+  const [error, setError] = useState("");
+  const editor = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(QUICK_LINKS_KEY) ?? "null");
+      if (!Array.isArray(stored)) return;
+      const valid = [...new Set(stored.filter(isFeatureTab))].slice(0, MAX_QUICK_LINKS);
+      if (valid.length) setQuickLinks(valid);
+    } catch {
+      // Keep the default shortcuts if browser storage is unavailable.
+    }
+  }, []);
+
+  function openEditor() {
+    setDraft([...quickLinks]);
+    setError("");
+    editor.current?.showModal();
+  }
+
+  function toggleShortcut(tab: FeatureTab) {
+    setDraft((current) => current.includes(tab)
+      ? current.filter((item) => item !== tab)
+      : current.length < MAX_QUICK_LINKS ? [...current, tab] : current);
+  }
+
+  function saveShortcuts() {
+    if (!draft.length) return;
+    try {
+      localStorage.setItem(QUICK_LINKS_KEY, JSON.stringify(draft));
+      setQuickLinks(draft);
+      editor.current?.close();
+    } catch {
+      setError("이 브라우저에 바로가기를 저장할 수 없어요.");
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-[1390px] space-y-8 px-4 py-6 sm:px-8 sm:py-9 xl:px-11">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,1fr)]">
@@ -47,13 +95,21 @@ export default function AdminOverview({ onSelect }: { onSelect: (tab: AdminTab) 
           </button>
         </header>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-          {(["attendance", "jumpRope"] as const).map((tab) => {
+        <section aria-labelledby="admin-quick-links" className="min-w-0 rounded-[22px] border border-[#ece5ee] bg-white/80 p-3.5 sm:p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 id="admin-quick-links" className="text-sm font-bold text-[#302239]">자주 쓰는 기능</h2>
+            <button type="button" onClick={openEditor}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#783656] hover:bg-[#f4e6ef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#783656]">
+              <Pencil size={13} aria-hidden="true" /> 바로가기 편집
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+          {quickLinks.map((tab) => {
             const { icon: Icon, label } = menu[tab];
             const feature = FEATURES[tab];
             return (
               <button key={tab} type="button" onClick={() => onSelect(tab)}
-                className={"group flex min-h-24 items-center gap-3 rounded-[22px] p-4 text-left transition hover:brightness-[.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#783656] sm:p-5 " + feature.tone}>
+                className={"group flex min-h-[70px] items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition hover:brightness-[.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#783656] sm:px-4 " + feature.tone}>
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/70"><Icon size={22} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-base font-bold">{label}</span>
@@ -63,8 +119,41 @@ export default function AdminOverview({ onSelect }: { onSelect: (tab: AdminTab) 
               </button>
             );
           })}
-        </div>
+          </div>
+        </section>
       </div>
+
+      <dialog ref={editor} aria-labelledby="shortcut-title"
+        className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-auto rounded-[20px] border border-[#ece5ee] bg-white p-0 text-[#302239] shadow-xl backdrop:bg-[#302239]/45">
+        <form onSubmit={(event) => { event.preventDefault(); saveShortcuts(); }} className="space-y-4 p-5 sm:p-6">
+          <div>
+            <h2 id="shortcut-title" className="text-lg font-bold">바로가기 편집</h2>
+            <p className="mt-1 text-sm text-[#6e6276]">1~4개를 선택하세요. 고른 순서대로 표시됩니다.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {ALL_FEATURES.map((tab) => {
+              const position = draft.indexOf(tab);
+              return (
+                <label key={tab} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#ece5ee] px-3 py-2 text-sm has-[:checked]:border-[#d9b8cb] has-[:checked]:bg-[#f8eff5]">
+                  <input type="checkbox" checked={position !== -1}
+                    disabled={position === -1 && draft.length >= MAX_QUICK_LINKS}
+                    onChange={() => toggleShortcut(tab)} className="h-4 w-4 shrink-0 accent-[#783656]" />
+                  <span className="min-w-0 flex-1">{menu[tab].label}</span>
+                  {position !== -1 && <span className="text-xs font-semibold text-[#783656]" aria-label={`${position + 1}번째 바로가기`}>{position + 1}</span>}
+                </label>
+              );
+            })}
+          </div>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm tabular-nums text-[#6e6276]">{draft.length} / {MAX_QUICK_LINKS}개 선택</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => editor.current?.close()} className="rounded-lg border border-[#ece5ee] px-3 py-2 text-sm">취소</button>
+              <button type="submit" disabled={!draft.length} className="rounded-lg bg-[#713955] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">저장</button>
+            </div>
+          </div>
+        </form>
+      </dialog>
 
       {groups.map(({ label, tabs }) => (
         <section key={label} aria-label={label}>
@@ -96,7 +185,7 @@ export function AdminDesignPreview() {
   const [tab, setTab] = useState<AdminTab>("overview");
   return (
     <main className="flex min-h-screen bg-[#f8f5f9] text-ink">
-      <AdminSidebar activeTab={tab} onTabChange={setTab} preview />
+      <AdminSidebar activeTab={tab} onTabChange={setTab} />
       <div className="min-w-0 flex-1 pt-14 lg:pt-0">
         <p className="border-b border-[#ece5ee] bg-white px-4 py-2.5 text-sm text-[#6e6276] sm:px-8 xl:px-11">디자인 미리보기</p>
         {tab === "overview" ? <AdminOverview onSelect={setTab} /> : (
