@@ -244,7 +244,7 @@ export default function AdminPage() {
         setPwError("관리자 로그인 설정을 확인해 주세요.");
       } else {
         setPw("");
-        setActiveTab("students");
+        setActiveTab("overview");
         setAuthed(true);
       }
     } catch {
