@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { GripVertical, Pencil, ArrowLeft, User, Calendar, Award, DollarSign, Menu, X, Trophy, ClipboardList, Timer, MapPin, Medal, ChevronDown, ChevronRight, Folder, FolderPlus, Trash2 } from "lucide-react";
+import { LayoutGrid, GripVertical, Pencil, ArrowLeft, User, Calendar, Award, DollarSign, Menu, X, Trophy, ClipboardList, Timer, MapPin, Medal, ChevronDown, ChevronRight, Folder, FolderPlus, Trash2 } from "lucide-react";
 
-const MENU_ITEMS = [
+export const MENU_ITEMS = [
+  { id: "overview", icon: LayoutGrid, label: "관리 홈" },
   { id: "students", icon: User, label: "학생 관리" },
   { id: "examManagement", icon: ClipboardList, label: "심사 관리" },
   { id: "kukkiwon", icon: Award, label: "국기원 관리" },
@@ -20,7 +21,7 @@ const MENU_ITEMS = [
   { id: "timer", icon: Timer, label: "타이머/스톱워치" },
 ] as const;
 
-type AdminTab = (typeof MENU_ITEMS)[number]["id"];
+export type AdminTab = (typeof MENU_ITEMS)[number]["id"];
 
 const DEFAULT_ORDER = MENU_ITEMS.map(({ id }) => id);
 const MENU_BY_ID = Object.fromEntries(MENU_ITEMS.map(item => [item.id, item]));
@@ -89,9 +90,10 @@ interface AdminSidebarProps {
   activeTab: AdminTab;
   onTabChange: (tab: AdminTab) => void;
   onLogout?: () => void;
+  preview?: boolean;
 }
 
-export default function AdminSidebar({ activeTab, onTabChange, onLogout }: AdminSidebarProps) {
+export default function AdminSidebar({ activeTab, onTabChange, onLogout, preview = false }: AdminSidebarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [layout, setLayout] = useState<MenuLayout>({ root: DEFAULT_ORDER, folders: [] });
@@ -250,11 +252,11 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
     return (
       <li key={id}>
         <button type="button" onClick={() => handleTabChange(id)} aria-current={activeTab === id ? "true" : undefined}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded transition ${
-            activeTab === id ? "bg-ink text-paper" : "text-ink-soft hover:bg-line-soft hover:text-ink"
+          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#763a55] ${
+            activeTab === id ? "bg-[#f4e7ef] font-semibold text-[#622e4b]" : "text-[#4f4755] hover:bg-[#f6f2f7] hover:text-[#291e31]"
           }`}>
-          <Icon size={18} strokeWidth={1.5} className="shrink-0" />
-          <span className="text-sm font-medium">{label}</span>
+          <Icon size={17} strokeWidth={1.8} className={activeTab === id ? "shrink-0 text-[#8d4568]" : "shrink-0 text-[#74687c]"} aria-hidden="true" />
+          <span className="text-sm">{label}</span>
         </button>
       </li>
     );
@@ -292,12 +294,13 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
       {/* 모바일 헤더 */}
       <div className="lg:hidden fixed top-0 left-0 right-0 bg-white border-b border-line z-40 px-4 py-3 flex items-center justify-between">
         <div>
-          <div className="text-xs text-muted">ADMIN</div>
-          <h1 className="text-sm font-bold text-ink">백호태권도</h1>
+          <p className="text-base font-bold text-[#302239]">백호태권도</p>
         </div>
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-2 hover:bg-line-soft transition"
+          aria-label={mobileMenuOpen ? "관리자 메뉴 닫기" : "관리자 메뉴 열기"}
+          aria-expanded={mobileMenuOpen}
+          className="rounded-lg p-2 text-[#622e4b] transition-colors hover:bg-[#f4e7ef]"
         >
           {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
         </button>
@@ -313,34 +316,37 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
 
       {/* 사이드바 */}
       <aside className={`
-        fixed lg:static top-0 bottom-0 left-0 z-50
-        w-[220px] border-r border-line flex flex-col bg-white
+        fixed lg:sticky top-0 bottom-0 left-0 z-50
+        w-[230px] shrink-0 border-r border-[#ebe4ed] flex flex-col bg-white lg:h-dvh lg:self-start
         transition-transform duration-300
         lg:translate-x-0
         ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
       `}>
       {/* 로고/타이틀 (데스크톱만) */}
-      <div className="hidden lg:block p-6 border-b border-line">
-        <div className="text-xs text-muted mb-1">ADMIN</div>
-        <h1 className="text-lg font-bold text-ink">백호태권도</h1>
+      <div className="hidden border-b border-[#f0eaf0] px-4 py-5 lg:block">
+        <button type="button" onClick={() => handleTabChange("overview")} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-[#f8f4f8]">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#713955] text-lg font-bold text-white" aria-hidden="true">백</span>
+          <span><span className="block font-bold text-[#302239]">백호태권도</span><span className="block text-xs text-[#74687c]">관리자</span></span>
+        </button>
       </div>
 
       {/* 모바일 닫기 버튼 */}
       <div className="lg:hidden p-4 border-b border-line flex items-center justify-between">
         <div>
-          <div className="text-xs text-muted mb-1">ADMIN</div>
+          <div className="text-xs font-medium text-[#74687c]">관리자</div>
           <h1 className="text-lg font-bold text-ink">백호태권도</h1>
         </div>
         <button
           onClick={() => setMobileMenuOpen(false)}
-          className="p-2 hover:bg-line-soft transition"
+          aria-label="관리자 메뉴 닫기"
+          className="rounded-lg p-2 hover:bg-line-soft transition"
         >
           <X size={20} />
         </button>
       </div>
 
       {/* 네비게이션 */}
-      <nav aria-label="관리자 메뉴" className="min-h-0 flex-1 overflow-y-auto p-4">
+      <nav aria-label="관리자 메뉴" className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
         {draft && (
           <div className="mb-3 space-y-2">
             <p id="admin-menu-order-help" className="text-xs text-muted">손잡이를 끌어 순서를 바꾸거나 위치를 선택하세요.</p>
@@ -381,7 +387,7 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
         </ul>
       </nav>
 
-      <div className="border-t border-line px-4 py-3">
+      {!preview && <div className="border-t border-line px-4 py-3">
         {draft ? (
           <>
             <div className="flex gap-2">
@@ -416,7 +422,7 @@ export default function AdminSidebar({ activeTab, onTabChange, onLogout }: Admin
             메뉴 구성 편집
           </button>
         )}
-      </div>
+      </div>}
 
       {/* 하단 버튼 */}
       <div className="p-4 border-t border-line space-y-2">
