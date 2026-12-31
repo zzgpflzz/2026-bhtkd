@@ -45,12 +45,19 @@ export async function GET(req: NextRequest) {
         }
         return NextResponse.json(doc.data());
       } else {
-        // 전체 출석 기록
-        const snapshot = await db.collection("attendanceRecords").get();
-        const records: AttendanceRecord[] = snapshot.docs.map(
-          (doc) => doc.data() as AttendanceRecord,
-        );
-        return NextResponse.json(records);
+        const date = searchParams.get("date");
+        const month = searchParams.get("month");
+        if ((date !== null && !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date))
+          || (month !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+          || (date !== null && month !== null)) {
+          return NextResponse.json({ error: "잘못된 조회 기간" }, { status: 400 });
+        }
+        const records = db.collection("attendanceRecords");
+        const query = date ? records.where("date", "==", date)
+          : month ? records.where("date", ">=", month + "-01").where("date", "<=", month + "-31")
+          : records;
+        const snapshot = await query.get();
+        return NextResponse.json(snapshot.docs.map((doc) => doc.data() as AttendanceRecord));
       }
     }
 
