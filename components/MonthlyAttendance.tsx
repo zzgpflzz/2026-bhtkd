@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Printer } from "lucide-react";
 import {
   loadAttendanceStudents,
@@ -20,25 +20,22 @@ export default function MonthlyAttendance({ eligible }: { eligible: (student: At
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth() + 1);
 
   useEffect(() => {
-    loadData();
-  }, [selectedYear, selectedMonth, eligible]);
-
-  async function loadData() {
+    let current = true;
     setLoading(true);
-    try {
-      const [allStudents, monthRecords] = await Promise.all([
-        loadAttendanceStudents(true),
-        getAttendanceRecordsByMonth(selectedYear, selectedMonth),
-      ]);
-      setStudents(allStudents.filter(eligible));
-      setRecords(monthRecords);
-    } catch (error) {
-      console.error("데이터 로딩 실패:", error);
-      alert("데이터를 불러오는데 실패했습니다.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    Promise.all([loadAttendanceStudents(), getAttendanceRecordsByMonth(selectedYear, selectedMonth)])
+      .then(([allStudents, monthRecords]) => {
+        if (!current) return;
+        setStudents(allStudents.filter(eligible));
+        setRecords(monthRecords);
+      })
+      .catch((error) => {
+        if (!current) return;
+        console.error("데이터 로딩 실패:", error);
+        alert("데이터를 불러오는데 실패했습니다.");
+      })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [selectedYear, selectedMonth, eligible]);
 
   function handlePrint() {
     window.print();
@@ -70,21 +67,20 @@ export default function MonthlyAttendance({ eligible }: { eligible: (student: At
     }
   }
 
-  const studentRows = students
-    .map((student) => {
-      const grade = calculateGrade(student.birthYear);
-      const studentRecords = records.filter((r) => r.studentId === student.id);
-      const attendanceMap: Record<
-        string,
-        { status: string; reason?: string }
-      > = {};
-      studentRecords.forEach((r) => {
-        attendanceMap[r.date] = { status: r.status, reason: r.reason };
-      });
-
-      return { student, grade, attendanceMap };
-    })
-    .sort((a, b) => getGradeOrder(a.grade) - getGradeOrder(b.grade) || parseInt(b.student.birthYear) - parseInt(a.student.birthYear));
+  const studentRows = useMemo(() => {
+    const byStudent = new Map<string, Record<string, { status: string; reason?: string }>>();
+    for (const record of records) {
+      const byDate = byStudent.get(record.studentId) ?? {};
+      byDate[record.date] = { status: record.status, reason: record.reason };
+      byStudent.set(record.studentId, byDate);
+    }
+    return students.map((student) => ({
+      student,
+      grade: calculateGrade(student.birthYear),
+      attendanceMap: byStudent.get(student.id) ?? {},
+    })).sort((a, b) => getGradeOrder(a.grade) - getGradeOrder(b.grade)
+      || parseInt(b.student.birthYear) - parseInt(a.student.birthYear));
+  }, [students, records]);
 
   if (loading) {
     return (
