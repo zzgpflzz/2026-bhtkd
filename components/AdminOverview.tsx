@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronRight, Pencil } from "lucide-react";
-import AdminSidebar, { MENU_ITEMS, type AdminTab } from "./AdminSidebar";
+import { MENU_ITEMS, type AdminTab } from "./AdminSidebar";
 
-type FeatureTab = Exclude<AdminTab, "overview">;
+export type FeatureTab = Exclude<AdminTab, "overview">;
 
 const FEATURES = {
   students: { description: "재원 명단과 학생 정보", tone: "bg-[#f4e6ef] text-[#783656]" },
@@ -181,25 +181,26 @@ export default function AdminOverview({ onSelect }: { onSelect: (tab: AdminTab) 
   );
 }
 
-export function AdminDesignPreview() {
-  const [tab, setTab] = useState<AdminTab>("overview");
+export function AdminTabFrame({ tab, onHome, children }: { tab: FeatureTab; onHome: () => void; children: ReactNode }) {
+  const { icon: Icon, label } = menu[tab];
+  const feature = FEATURES[tab];
   return (
-    <main className="flex min-h-screen bg-[#f8f5f9] text-ink">
-      <AdminSidebar activeTab={tab} onTabChange={setTab} />
-      <div className="min-w-0 flex-1 pt-14 lg:pt-0">
-        <p className="border-b border-[#ece5ee] bg-white px-4 py-2.5 text-sm text-[#6e6276] sm:px-8 xl:px-11">디자인 미리보기</p>
-        {tab === "overview" ? <AdminOverview onSelect={setTab} /> : (
-          <section className="mx-auto max-w-[1390px] px-4 py-8 sm:px-8 xl:px-11">
-            <button type="button" onClick={() => setTab("overview")} className="rounded-lg px-2 py-1 text-sm font-semibold text-[#783656] hover:bg-[#f4e6ef]">
-              ← 관리 홈
-            </button>
-            <div className="mt-4 rounded-[22px] border border-[#ece5ee] bg-white p-6">
-              <h1 className="text-2xl font-bold text-[#302239]">{menu[tab].label}</h1>
-              <p className="mt-2 text-sm text-[#6e6276]">{FEATURES[tab].description}</p>
-            </div>
-          </section>
-        )}
-      </div>
-    </main>
+    <section className="admin-workspace mx-auto max-w-[1390px] space-y-5 px-4 py-6 sm:px-8 sm:py-9 xl:px-11" data-admin-feature={tab}>
+      <header className="admin-workspace-heading rounded-[22px] border border-[#ece5ee] bg-white px-4 py-4 sm:px-6 sm:py-5">
+        <nav aria-label="현재 관리자 화면" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[#6e6276]">
+          <button type="button" onClick={onHome} className="rounded px-0.5 font-semibold text-[var(--admin-accent)] hover:underline">관리 홈</button>
+          <ChevronRight size={13} aria-hidden="true" />
+          <span aria-current="page">{label}</span>
+        </nav>
+        <div className="flex items-center gap-3">
+          <span className={"grid h-11 w-11 shrink-0 place-items-center rounded-xl " + feature.tone}><Icon size={22} aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-[#302239] sm:text-2xl">{label}</h1>
+            <p className="mt-0.5 text-sm text-[#6e6276]">{feature.description}</p>
+          </div>
+        </div>
+      </header>
+      <div className="admin-tab-content min-w-0">{children}</div>
+    </section>
   );
 }
