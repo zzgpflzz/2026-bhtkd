@@ -17,7 +17,7 @@ import {
   Award,
 } from "lucide-react";
 import AdminSidebar, { type AdminTab } from "../../components/AdminSidebar";
-import AdminOverview from "../../components/AdminOverview";
+import AdminOverview, { AdminTabFrame } from "../../components/AdminOverview";
 import { clearStudentProfileCache, rememberStudentProfile, StudentAdditionalDetails, StudentProfileFields, useStudentProfile } from "../../components/StudentAdditionalDetails";
 import { ENROLLMENT_STATUSES, STUDENT_PROFILE_API, enrollmentStatus, type EnrollmentStatus, type StudentProfile, type StudentProfileSummary } from "../../lib/student-profile";
 import {
@@ -706,8 +706,8 @@ export default function AdminPage() {
 
       {/* 메인 컨텐츠 */}
       <div className="min-w-0 flex-1 pt-14 lg:pt-0">
-        <div className={activeTab === "overview" ? "" : "mx-auto max-w-[1600px] px-4 py-6 sm:px-8 lg:py-10"}>
-        {activeTab === "overview" && <AdminOverview onSelect={changeTab} />}
+        {activeTab === "overview" ? <AdminOverview onSelect={changeTab} /> : (
+        <AdminTabFrame tab={activeTab} onHome={() => changeTab("overview")}>
         {activeTab === "students" && (
           <>
         {dataLoading ? (
@@ -1024,7 +1024,8 @@ export default function AdminPage() {
         {activeTab === "timer" && (
           <TimerPanel />
         )}
-        </div>
+        </AdminTabFrame>
+        )}
 
         {editingStudent && (
           <StudentEditModal
