@@ -100,3 +100,113 @@ body {
     margin: 1cm;
   }
 }
+
+/* Admin workspace theme, shared by the authenticated tabs and the design sample. */
+.admin-workspace {
+  --admin-accent: #773b5b;
+  --admin-accent-dark: #5c2b46;
+  --admin-tint: #f2e5ef;
+  --admin-border: #ebe4ed;
+  --admin-table-head: #f6f0f6;
+}
+.admin-workspace[data-admin-feature="attendance"],
+.admin-workspace[data-admin-feature="fieldTrips"],
+.admin-workspace[data-admin-feature="timer"] {
+  --admin-accent: #27614f;
+  --admin-accent-dark: #194a3a;
+  --admin-tint: #e1f0e9;
+  --admin-table-head: #edf5f0;
+}
+.admin-workspace[data-admin-feature="tuition"],
+.admin-workspace[data-admin-feature="medalAwards"],
+.admin-workspace[data-admin-feature="awards"] {
+  --admin-accent: #805222;
+  --admin-accent-dark: #643d16;
+  --admin-tint: #faecd9;
+  --admin-table-head: #faf3e8;
+}
+.admin-workspace[data-admin-feature="vehicle"],
+.admin-workspace[data-admin-feature="kukkiwon"],
+.admin-workspace[data-admin-feature="scoreboard"] {
+  --admin-accent: #365b88;
+  --admin-accent-dark: #29476c;
+  --admin-tint: #e6eef9;
+  --admin-table-head: #eef3fa;
+}
+.admin-workspace[data-admin-feature="examManagement"],
+.admin-workspace[data-admin-feature="jumpRope"] {
+  --admin-accent: #66458b;
+  --admin-accent-dark: #50336f;
+  --admin-tint: #eee6f7;
+  --admin-table-head: #f4eff9;
+}
+
+.admin-tab-content > :is(section, div) > h1,
+.admin-tab-content > :is(section, div) > :is(div, header) > h1 {
+  display: none;
+}
+.admin-tab-content > :is(section, div) > :is(div, header):empty {
+  display: none;
+}
+.admin-tab-content :is(div, section, form).border.border-line {
+  border-color: var(--admin-border);
+  border-radius: 14px;
+  background-color: #fff;
+}
+.admin-tab-content :is(div, section, form).border.border-line.bg-line-soft {
+  background-color: var(--admin-table-head);
+}
+.admin-tab-content :is(th, td).border-line,
+.admin-tab-content tr.border-line {
+  border-color: var(--admin-border);
+}
+.admin-tab-content thead,
+.admin-tab-content thead th.bg-line-soft,
+.admin-tab-content thead th[class*="bg-gray-50"] {
+  background-color: var(--admin-table-head);
+  color: #4d3d56;
+}
+.admin-tab-content tbody {
+  background-color: #fff;
+}
+.admin-tab-content tbody tr:not([class*="bg-"]):nth-child(even) {
+  background-color: #fcfafd;
+}
+.admin-tab-content tbody tr:hover {
+  background-color: var(--admin-table-head);
+}
+.admin-tab-content :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) {
+  border-radius: 9px;
+}
+.admin-tab-content .form-input {
+  background-color: #fff;
+  border-color: var(--admin-border);
+}
+.admin-tab-content .form-input:focus {
+  border-color: var(--admin-accent);
+  box-shadow: 0 0 0 2px var(--admin-tint);
+}
+.admin-tab-content :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--admin-accent);
+}
+.admin-tab-content button:is(.border, .border-2, .bg-ink, .bg-point) {
+  border-radius: 9px;
+}
+.admin-tab-content :is(button, a):is(.bg-ink, .bg-point) {
+  background-color: var(--admin-accent);
+  color: #fff;
+}
+.admin-tab-content :is(button, a):is(.bg-ink, .bg-point):hover:not(:disabled) {
+  background-color: var(--admin-accent-dark);
+}
+.admin-workspace :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
+}
+.admin-tab-content .text-muted {
+  color: #74667a;
+}
+
+@media print {
+  .admin-workspace-heading { display: none; }
+}
