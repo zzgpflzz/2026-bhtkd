@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { CheckCircle2, XCircle, Users, Calendar } from "lucide-react";
 import {
   loadAttendanceStudents,
-  loadAttendanceRecords,
+  getAttendanceRecordsByDate,
   bulkUpsertAttendanceRecords,
   calculateGrade,
   getGradeOrder,
@@ -46,9 +46,9 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
     async function loadData() {
       setLoading(true);
       try {
-        const [allStudents, allRecords] = await Promise.all([
+        const [allStudents, dateRecords] = await Promise.all([
           loadAttendanceStudents(),
-          loadAttendanceRecords(),
+          getAttendanceRecordsByDate(selectedDate),
         ]);
 
         if (!current) return;
@@ -57,7 +57,6 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
         );
         setStudents(dayStudents);
 
-        const dateRecords = allRecords.filter((r) => r.date === selectedDate);
         setTodayRecords(dateRecords);
 
         const absent = new Set(
@@ -128,10 +127,12 @@ export default function AttendanceCheck({ eligible }: { eligible: (student: Atte
         };
       });
 
-      const savedRecords = await bulkUpsertAttendanceRecords(records);
-      const recordsById = new Map(savedRecords.filter((record) => record.date === selectedDate).map((record) => [record.id, record]));
-      for (const record of records) recordsById.set(record.id, record);
-      setTodayRecords([...recordsById.values()]);
+      await bulkUpsertAttendanceRecords(records, { reload: false });
+      setTodayRecords((previous) => {
+        const recordsById = new Map(previous.map((record) => [record.id, record]));
+        for (const record of records) recordsById.set(record.id, record);
+        return [...recordsById.values()];
+      });
       alert("출석체크가 완료되었습니다.");
     } catch (error) {
       console.error("출석 저장 실패:", error);

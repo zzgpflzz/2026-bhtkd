@@ -501,6 +501,7 @@ export async function deleteAttendanceStudent(
     throw new Error(`원생 삭제 실패 (${res.status})`);
   }
 
+  invalidateAttendanceRecordsCache();
   attendanceStudentsCache = next;
   attendanceStudentsCachedAt = Date.now();
   return next;
@@ -511,10 +512,34 @@ export async function deleteAttendanceStudent(
 // ─────────────────────────────────────────────
 let attendanceRecordsCache: AttendanceRecord[] | null = null;
 let attendanceRecordsCachedAt = 0;
+const attendancePeriods = new Map<string, { expiresAt: number; records: Promise<AttendanceRecord[]> }>();
 
 function invalidateAttendanceRecordsCache() {
   attendanceRecordsCache = null;
   attendanceRecordsCachedAt = 0;
+  attendancePeriods.clear();
+}
+
+async function loadAttendancePeriod(field: "date" | "month", period: string): Promise<AttendanceRecord[]> {
+  const key = field + "=" + encodeURIComponent(period);
+  const cached = attendancePeriods.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.records;
+
+  const records = fetch("/api/attendance?type=records&" + key, { cache: "no-store" }).then(async (response) => {
+    if (!response.ok) throw new Error("출석 기록을 불러오지 못했어요.");
+    const data: unknown = await response.json();
+    if (!Array.isArray(data)) throw new Error("출석 기록 형식이 올바르지 않아요.");
+    return data as AttendanceRecord[];
+  });
+  if (attendancePeriods.size >= 24) attendancePeriods.clear();
+  const entry = { expiresAt: Date.now() + CACHE_TTL, records };
+  attendancePeriods.set(key, entry);
+  try {
+    return await records;
+  } catch (error) {
+    if (attendancePeriods.get(key) === entry) attendancePeriods.delete(key);
+    throw error;
+  }
 }
 
 export async function loadAttendanceRecords(
@@ -575,6 +600,7 @@ export async function upsertAttendanceRecord(
     throw new Error(`출석 기록 저장 실패 (${res.status})`);
   }
 
+  attendancePeriods.clear();
   attendanceRecordsCache = next;
   attendanceRecordsCachedAt = Date.now();
   return next;
@@ -582,6 +608,7 @@ export async function upsertAttendanceRecord(
 
 export async function bulkUpsertAttendanceRecords(
   records: AttendanceRecord[],
+  { reload = true }: { reload?: boolean } = {},
 ): Promise<AttendanceRecord[]> {
   let res: Response;
   try {
@@ -604,7 +631,7 @@ export async function bulkUpsertAttendanceRecords(
   }
 
   invalidateAttendanceRecordsCache();
-  return await loadAttendanceRecords(true);
+  return reload ? loadAttendanceRecords(true) : records;
 }
 
 // ─────────────────────────────────────────────
@@ -637,8 +664,7 @@ export function getGradeOrder(grade: string): number {
 export async function getAttendanceRecordsByDate(
   date: string,
 ): Promise<AttendanceRecord[]> {
-  const records = await loadAttendanceRecords();
-  return records.filter((r) => r.date === date);
+  return loadAttendancePeriod("date", date);
 }
 
 // 특정 월의 출석 기록 조회
@@ -646,9 +672,8 @@ export async function getAttendanceRecordsByMonth(
   year: number,
   month: number,
 ): Promise<AttendanceRecord[]> {
-  const records = await loadAttendanceRecords();
-  const prefix = `${year}-${String(month).padStart(2, "0")}`;
-  return records.filter((r) => r.date.startsWith(prefix));
+  const period = `${year}-${String(month).padStart(2, "0")}`;
+  return loadAttendancePeriod("month", period);
 }
 
 // 출석왕 계산 (해당 월에 예정 등원일 모두 출석)
@@ -656,8 +681,17 @@ export async function getPerfectAttendanceStudents(
   year: number,
   month: number,
 ): Promise<AttendanceStudent[]> {
-  const students = await loadAttendanceStudents();
-  const records = await getAttendanceRecordsByMonth(year, month);
+  const [students, records] = await Promise.all([
+    loadAttendanceStudents(),
+    getAttendanceRecordsByMonth(year, month),
+  ]);
+  const presentByStudent = new Map<string, Set<string>>();
+  for (const record of records) {
+    if (record.status !== "present") continue;
+    const dates = presentByStudent.get(record.studentId) ?? new Set<string>();
+    dates.add(record.date);
+    presentByStudent.set(record.studentId, dates);
+  }
 
   const daysInMonth = new Date(year, month, 0).getDate();
   const dayOfWeekMap: Record<number, string> = {
@@ -689,14 +723,8 @@ export async function getPerfectAttendanceStudents(
 
     if (expectedDays.length === 0) continue;
 
-    // 실제 출석 기록 확인
-    const studentRecords = records.filter((r) => r.studentId === student.id);
-    const presentDays = studentRecords
-      .filter((r) => r.status === "present")
-      .map((r) => r.date);
-
-    // 모든 예정일에 출석했는지 확인
-    const isPerfect = expectedDays.every((day) => presentDays.includes(day));
+    const presentDays = presentByStudent.get(student.id);
+    const isPerfect = presentDays && expectedDays.every((day) => presentDays.has(day));
     if (isPerfect) {
       perfectStudents.push(student);
     }

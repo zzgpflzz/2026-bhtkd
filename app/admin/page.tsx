@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   Plus,
   Trash2,
@@ -148,7 +148,7 @@ export default function AdminPage() {
   const [latestPassedByStudent, setLatestPassedByStudent] = useState(new Map<string, Exam>());
   const [bulkSavingDrafts, setBulkSavingDrafts] = useState(false);
 
-  const refreshAllDrafts = async (force = false) => {
+  const refreshAllDrafts = useCallback(async (force = false) => {
     try {
       const list = await loadExams(force);
       setAllDraftExams(list.filter((e) => e.isDraft === true));
@@ -162,7 +162,7 @@ export default function AdminPage() {
     } catch (error) {
       console.error("❌ Load drafts error:", error);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -184,7 +184,6 @@ export default function AdminPage() {
         const startTime = performance.now();
         console.log("🔍 [Admin Page] Loading students...");
 
-        void refreshAllDrafts();
         const list = await loadStudents();
         setStudents(list || []);
         setDataLoading(false);
@@ -196,6 +195,11 @@ export default function AdminPage() {
       })();
     }
   }, [authed]);
+
+  const needsStudentExamIndex = authed && activeTab === "students";
+  useEffect(() => {
+    if (needsStudentExamIndex) void refreshAllDrafts();
+  }, [needsStudentExamIndex, refreshAllDrafts]);
 
   const usesProfileIndex = ["students", "vehicle", "attendance", "kukkiwon", "medalAwards"].includes(activeTab);
   useEffect(() => {
