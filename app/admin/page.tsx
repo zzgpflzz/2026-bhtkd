@@ -693,6 +693,7 @@ export default function AdminPage() {
       setStatusFilter("재원");
       setSelectedForCertificate(new Set());
     }
+    if (tab !== activeTab) window.scrollTo({ top: 0 });
     setActiveTab(tab);
   }
 
